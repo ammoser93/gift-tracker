@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1f6b4b"/>
+      <stop offset="100%" stop-color="#134530"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Box Base -->
+  <rect x="128" y="232" width="256" height="176" rx="22" fill="#faf7f2"/>
+  <!-- Box Lid -->
+  <rect x="108" y="176" width="296" height="68" rx="18" fill="#ffffff"/>
+  <!-- Vertical Ribbon -->
+  <rect x="234" y="176" width="44" height="232" fill="#c0392b"/>
+  <!-- Horizontal Lid Accent -->
+  <rect x="128" y="232" width="256" height="12" fill="#e6dfd5"/>
+  <!-- Bow Loops -->
+  <path d="M256 176 C210 176 164 152 164 118 C164 92 186 78 210 86 C234 94 248 134 256 176 Z" fill="#f0b649"/>
+  <path d="M256 176 C302 176 348 152 348 118 C348 92 326 78 302 86 C278 94 264 134 256 176 Z" fill="#f0b649"/>
+  <circle cx="256" cy="172" r="20" fill="#c0392b"/>
+</svg>

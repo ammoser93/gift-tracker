@@ -1,0 +1,61 @@
+name: Deploy PWA to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Stage static site and stamp build metadata
+        run: |
+          mkdir -p _site
+          cp -r index.html styles.css manifest.webmanifest sw.js version.json js icons _site/
+          touch _site/.nojekyll
+
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_DATE="$(date -u +%Y-%m-%d)"
+          APP_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' version.json | head -n 1)"
+          APP_VERSION="${APP_VERSION:-1.0.0}"
+
+          # Stamp js/version.js
+          sed -i "s/date: '[^']*'/date: '${BUILD_DATE}'/" _site/js/version.js
+          sed -i "s/commit: '[^']*'/commit: '${SHORT_SHA}'/" _site/js/version.js
+
+          # Stamp version.json
+          printf '{\n  "version": "%s",\n  "date": "%s",\n  "commit": "%s"\n}\n' \
+            "${APP_VERSION}" "${BUILD_DATE}" "${SHORT_SHA}" > _site/version.json
+
+          # Stamp Service Worker cache version so clients detect new deployments
+          sed -i "s/const CACHE_VERSION = '[^']*'/const CACHE_VERSION = 'v${APP_VERSION}-${SHORT_SHA}'/" _site/sw.js
+
+          echo "Stamped build v${APP_VERSION} (${BUILD_DATE}, ${SHORT_SHA})"
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
