@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
+  <rect x="2" y="2" width="40" height="40" rx="9" fill="#FDFBF7" stroke="#BFB5A4" stroke-width="2"/>
+  <path d="M29 2h4a9 9 0 0 1 9 9v4L29 2Z" fill="#2F5D46"/>
+  <text x="21" y="30" text-anchor="middle" font-family="Georgia, 'Iowan Old Style', serif" font-size="24" font-weight="600" fill="#1F1D1A">G</text>
+</svg>

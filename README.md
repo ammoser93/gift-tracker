@@ -1,30 +1,41 @@
-# Christmas Gift Tracker (PWA)
+# Christmas Gift List
 
-A super simple, mobile-first Progressive Web App for tracking Christmas gift ideas, prices, budgets, and **Bought / Wrapped** status for everyone in your family.
+A calm, mobile-first Progressive Web App for tracking Christmas gift ideas, prices, optional budgets, and **Bought / Wrapped** status for everyone in your family.
 
-## Features
-- **Fast, notepad-simple entry**: Add family members (with optional budgets) and rapid-fire gift ideas with prices inline.
-- **1-tap status toggles**: Mark gifts **Bought** or **Wrapped** with big thumb-friendly pills (`Wrapped` automatically marks `Bought`).
-- **Instant totals**: See each person's sum (plus optional budget bar) and your overall grand total / spent / remaining at a glance.
-- **Shopping & wrapping filters**: One tap to filter by **All**, **To Buy**, **To Wrap**, or **Wrapped**.
-- **Phone storage + JSON backup**: Saves automatically to `localStorage` on your device with 1-tap Export/Import JSON backup. Storage is isolated in `js/storage.js` so swapping in Firebase Firestore later is clean.
-- **Installable Offline PWA**: Works offline with a Service Worker and displays the live **version, build date, git commit, and Check for update button** in the footer.
+## Quick Start
 
-## Hosting on GitHub Pages (Direct from `main`)
-Everything lives at the root of `main` with no build step required:
-1. Go to **Settings → Pages** in your GitHub repository.
-2. Under **Build and deployment → Source**, choose **Deploy from a branch**.
-3. Select branch **`main`** and folder **`/ (root)`**, then click **Save**.
+- **Add a person:** Type a name (and optional `$` budget) in the top bar on **Gifts** and tap **Add**.
+- **Log gift ideas fast:** Inside any person's card, type a gift idea + optional price and tap `+`.
+- **Track progress in 1 tap:** Tap **Bought** or **Wrapped** on any gift (`Wrapped` automatically marks `Bought`).
+- **Check sums at a glance:** See every person's total right on their card, or switch to the **Totals** tab for a clean side-by-side breakdown.
+- **Filter while shopping:** Use **All**, **To Buy**, **To Wrap**, and **Wrapped** pills to focus on what's left.
+- **Customize reading comfort:** Tap **`Aa`** in the top bar to switch between **Paper**, **Sepia**, and **Night** themes, text size, and line spacing.
 
-## Updating Version Info in the Footer
-Before pushing a new release to `main`, you can stamp the version, today's date, and current short git commit into `version.json`, `js/version.js`, and `sw.js`:
+## Backups & Phone Storage
+
+All gifts are saved automatically on your device via `window.AppDB` (`localStorage`). Open the **Backup** tab anytime to:
+
+- **Export JSON** to save a portable copy of your list.
+- **Import (Merge)** or **Import (Replace)** from a backup file.
+- **Load sample family** to preview the app with demo items.
+- **Clear all** (protected by a confirmation dialog + Undo toast).
+
+## Hosting on GitHub Pages
+
+This app deploys directly from the `main` branch with zero build step:
+
+1. Open **Settings -> Pages** in your GitHub repository.
+2. Under **Build and deployment -> Source**, select **Deploy from a branch**.
+3. Choose **`main`** and **`/ (root)`**, then click **Save**.
+
+GitHub Pages automatically processes `version.json` via Jekyll so the footer displays the live version, deploy time, and clickable git commit SHA.
+
+## Local Development
+
+Run the zero-dependency local server on Windows by double-clicking `serve.cmd` (or running `scripts/serve.ps1`):
+
 ```powershell
-.\scripts\stamp-version.ps1 -Version 1.0.1
+.\serve.cmd
 ```
 
-## Local Preview
-Serve the folder with any static HTTP server, for example:
-```bash
-python -m http.server 8000
-```
-Then open `http://localhost:8000`.
+Then open `http://localhost:8080/` in your browser.

@@ -1,981 +1,1309 @@
-import { storage } from './storage.js';
-import {
-  BUILD_INFO,
-  registerServiceWorker,
-  checkForAppUpdate,
-  applyAppUpdate,
-} from './version.js';
+(function () {
+  'use strict';
 
-const currencyFmt = new Intl.NumberFormat(undefined, {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
+  /**
+   * Keep APP_VERSION in sync with sw.js CACHE_NAME and version.json.
+   */
+  var APP_VERSION = 'v2';
+  var DISPLAY_PREFS_KEY = 'gift_tracker_display_v2';
+  var EXPANDED_KEY = 'gift_tracker_expanded_v2';
 
-function formatMoney(amount) {
-  return currencyFmt.format(amount || 0);
-}
+  var THEME_COLORS = {
+    paper: '#F6F2E9',
+    sepia: '#EFE5D1',
+    night: '#191816',
+  };
 
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
+  var currencyFmt = new Intl.NumberFormat(undefined, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
-function parseSafeUrl(value) {
-  const trimmed = String(value || '').trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed)) {
+  // App state
+  var state = {
+    route: 'list',
+    people: [],
+    settings: { title: 'Christmas Gifts', year: new Date().getFullYear() },
+    filter: 'all', // 'all' | 'to-buy' | 'to-wrap' | 'done'
+    expandedIds: loadExpandedIds(),
+    display: loadDisplayPrefs(),
+    buildInfo: { version: APP_VERSION, sha: '', fullSha: '', deployedAt: '', repoUrl: '' },
+    updateReady: false,
+    swReg: null,
+    deferredInstall: null,
+  };
+
+  var toastTimer = null;
+  var undoHandler = null;
+  var confirmResolve = null;
+
+  // DOM references
+  var els = {
+    viewRoot: document.getElementById('viewRoot'),
+    modeBadge: document.getElementById('modeBadge'),
+    installBtn: document.getElementById('installBtn'),
+    aaBtn: document.getElementById('aaBtn'),
+    aaPopover: document.getElementById('aaPopover'),
+    themeColorMeta: document.querySelector('meta[name="theme-color"]'),
+
+    // Footer
+    footerStamp: document.getElementById('footerStamp'),
+    updateBtn: document.getElementById('updateBtn'),
+    updateBtnText: document.getElementById('updateBtnText'),
+    updateStatus: document.getElementById('updateStatus'),
+
+    // Edit Gift Modal
+    giftModalBackdrop: document.getElementById('giftModalBackdrop'),
+    editGiftForm: document.getElementById('editGiftForm'),
+    editGiftPersonId: document.getElementById('editGiftPersonId'),
+    editGiftId: document.getElementById('editGiftId'),
+    editGiftName: document.getElementById('editGiftName'),
+    editGiftPrice: document.getElementById('editGiftPrice'),
+    editGiftStore: document.getElementById('editGiftStore'),
+    editGiftNote: document.getElementById('editGiftNote'),
+    editGiftBought: document.getElementById('editGiftBought'),
+    editGiftWrapped: document.getElementById('editGiftWrapped'),
+    deleteGiftBtn: document.getElementById('deleteGiftBtn'),
+
+    // Edit Person Modal
+    personModalBackdrop: document.getElementById('personModalBackdrop'),
+    editPersonForm: document.getElementById('editPersonForm'),
+    editPersonId: document.getElementById('editPersonId'),
+    editPersonName: document.getElementById('editPersonName'),
+    editPersonBudget: document.getElementById('editPersonBudget'),
+    deletePersonBtn: document.getElementById('deletePersonBtn'),
+
+    // Confirm Delete Dialog
+    confirmBackdrop: document.getElementById('confirmBackdrop'),
+    confirmTitle: document.getElementById('confirmTitle'),
+    confirmMessage: document.getElementById('confirmMessage'),
+    confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+    confirmOkBtn: document.getElementById('confirmOkBtn'),
+
+    // Toast
+    toast: document.getElementById('toast'),
+    toastText: document.getElementById('toastText'),
+    toastUndoBtn: document.getElementById('toastUndoBtn'),
+  };
+
+  /* ------------------------------------------------------------------------
+     Helpers
+     ------------------------------------------------------------------------ */
+  function formatMoney(amount) {
+    return currencyFmt.format(amount || 0);
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function parseSafeUrl(value) {
+    var trimmed = String(value || '').trim();
+    if (!trimmed || !/^https?:\/\//i.test(trimmed)) return null;
     try {
-      const url = new URL(trimmed);
-      return { href: url.href, label: url.hostname.replace(/^www\./, '') };
-    } catch {
+      var u = new URL(trimmed);
+      return { href: u.href, label: u.hostname.replace(/^www\./, '') };
+    } catch (e) {
       return null;
     }
   }
-  return null;
-}
 
-// Application State
-let data = null;
-let prefs = storage.loadPrefs();
-let expandedIds = new Set(prefs.expandedIds);
-let activeFilter = 'all'; // 'all' | 'to-buy' | 'to-wrap' | 'done'
-let updateReady = false;
-let deferredInstallPrompt = null;
-let toastTimer = null;
-let undoHandler = null;
-let confirmResolve = null;
-
-// DOM References
-const els = {
-  grandTotal: document.getElementById('grandTotal'),
-  spentTotal: document.getElementById('spentTotal'),
-  remainingTotal: document.getElementById('remainingTotal'),
-  boughtBar: document.getElementById('boughtBar'),
-  wrappedBar: document.getElementById('wrappedBar'),
-  summaryStats: document.getElementById('summaryStats'),
-  addPersonForm: document.getElementById('addPersonForm'),
-  personNameInput: document.getElementById('personNameInput'),
-  personBudgetInput: document.getElementById('personBudgetInput'),
-  controlsRow: document.getElementById('controlsRow'),
-  filterPills: document.querySelectorAll('.filter-pill'),
-  toggleAllBtn: document.getElementById('toggleAllBtn'),
-  peopleList: document.getElementById('peopleList'),
-  emptyState: document.getElementById('emptyState'),
-  loadSampleBtn: document.getElementById('loadSampleBtn'),
-  filterEmptyState: document.getElementById('filterEmptyState'),
-  filterEmptyText: document.getElementById('filterEmptyText'),
-  resetFilterBtn: document.getElementById('resetFilterBtn'),
-  installBtn: document.getElementById('installBtn'),
-  settingsBtn: document.getElementById('settingsBtn'),
-
-  // Footer
-  versionLabel: document.getElementById('versionLabel'),
-  dateLabel: document.getElementById('dateLabel'),
-  commitLabel: document.getElementById('commitLabel'),
-  updateBtn: document.getElementById('updateBtn'),
-  updateBtnText: document.getElementById('updateBtnText'),
-  updateStatus: document.getElementById('updateStatus'),
-
-  // Edit Gift Sheet
-  giftSheetBackdrop: document.getElementById('giftSheetBackdrop'),
-  editGiftForm: document.getElementById('editGiftForm'),
-  editGiftPersonId: document.getElementById('editGiftPersonId'),
-  editGiftId: document.getElementById('editGiftId'),
-  editGiftName: document.getElementById('editGiftName'),
-  editGiftPrice: document.getElementById('editGiftPrice'),
-  editGiftStore: document.getElementById('editGiftStore'),
-  editGiftNote: document.getElementById('editGiftNote'),
-  editGiftBought: document.getElementById('editGiftBought'),
-  editGiftWrapped: document.getElementById('editGiftWrapped'),
-  deleteGiftBtn: document.getElementById('deleteGiftBtn'),
-
-  // Edit Person Sheet
-  personSheetBackdrop: document.getElementById('personSheetBackdrop'),
-  editPersonForm: document.getElementById('editPersonForm'),
-  editPersonId: document.getElementById('editPersonId'),
-  editPersonName: document.getElementById('editPersonName'),
-  editPersonBudget: document.getElementById('editPersonBudget'),
-  deletePersonBtn: document.getElementById('deletePersonBtn'),
-
-  // Settings Sheet
-  settingsSheetBackdrop: document.getElementById('settingsSheetBackdrop'),
-  themeButtons: document.querySelectorAll('.seg-btn[data-theme]'),
-  exportBtn: document.getElementById('exportBtn'),
-  importBtn: document.getElementById('importBtn'),
-  importFileInput: document.getElementById('importFileInput'),
-  clearAllBtn: document.getElementById('clearAllBtn'),
-
-  // Confirm Delete Dialog
-  confirmBackdrop: document.getElementById('confirmBackdrop'),
-  confirmTitle: document.getElementById('confirmTitle'),
-  confirmMessage: document.getElementById('confirmMessage'),
-  confirmCancelBtn: document.getElementById('confirmCancelBtn'),
-  confirmOkBtn: document.getElementById('confirmOkBtn'),
-
-  // Toast
-  toast: document.getElementById('toast'),
-  toastText: document.getElementById('toastText'),
-  toastUndoBtn: document.getElementById('toastUndoBtn'),
-};
-
-function applyTheme(theme) {
-  prefs.theme = theme;
-  if (theme === 'auto') {
-    document.documentElement.removeAttribute('data-theme');
-  } else {
-    document.documentElement.setAttribute('data-theme', theme);
+  function formatDeployDate(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString(undefined, {
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
   }
-  els.themeButtons.forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.theme === theme);
-  });
-  storage.savePrefs({ ...prefs, expandedIds: [...expandedIds] });
-}
 
-function savePrefsExpanded() {
-  storage.savePrefs({ ...prefs, expandedIds: [...expandedIds] });
-}
-
-async function persistAndRender(focusPersonGiftInputId = null) {
-  data = await storage.saveData(data);
-  render();
-  if (focusPersonGiftInputId) {
-    const input = els.peopleList.querySelector(
-      `[data-person-id="${CSS.escape(focusPersonGiftInputId)}"] .add-gift-name`
-    );
-    input?.focus();
+  function loadDisplayPrefs() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(DISPLAY_PREFS_KEY) || '{}');
+      return {
+        theme: ['paper', 'sepia', 'night'].indexOf(raw.theme) >= 0 ? raw.theme : 'paper',
+        size: ['compact', 'standard', 'large'].indexOf(raw.size) >= 0 ? raw.size : 'standard',
+        spacing: ['compact', 'standard', 'relaxed'].indexOf(raw.spacing) >= 0 ? raw.spacing : 'standard',
+      };
+    } catch (e) {
+      return { theme: 'paper', size: 'standard', spacing: 'standard' };
+    }
   }
-}
 
-function showToast(message, onUndo = null) {
-  clearTimeout(toastTimer);
-  undoHandler = onUndo;
-  els.toastText.textContent = message;
-  els.toastUndoBtn.hidden = !onUndo;
-  els.toast.hidden = false;
-  toastTimer = setTimeout(() => {
-    els.toast.hidden = true;
-    undoHandler = null;
-  }, onUndo ? 5000 : 2800);
-}
+  function saveDisplayPrefs() {
+    try {
+      localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify(state.display));
+    } catch (e) { /* ignore */ }
+  }
 
-function matchesFilter(gift, filter) {
-  if (filter === 'to-buy') return !gift.bought;
-  if (filter === 'to-wrap') return gift.bought && !gift.wrapped;
-  if (filter === 'done') return gift.wrapped;
-  return true;
-}
+  function loadExpandedIds() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(EXPANDED_KEY) || '[]');
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
 
-function computeTotals() {
-  let grandTotal = 0;
-  let spentTotal = 0;
-  let totalGifts = 0;
-  let boughtGifts = 0;
-  let wrappedGifts = 0;
-  let toBuyCount = 0;
-  let toWrapCount = 0;
+  function saveExpandedIds() {
+    try {
+      localStorage.setItem(EXPANDED_KEY, JSON.stringify(Array.from(state.expandedIds)));
+    } catch (e) { /* ignore */ }
+  }
 
-  for (const person of data.people) {
-    for (const gift of person.gifts) {
-      totalGifts += 1;
-      const price = gift.price ?? 0;
-      grandTotal += price;
-      if (gift.bought) {
-        spentTotal += price;
-        boughtGifts += 1;
-      } else {
-        toBuyCount += 1;
+  /* ------------------------------------------------------------------------
+     Aa Display Controller (Paper / Sepia / Night + Font Size + Line Spacing)
+     ------------------------------------------------------------------------ */
+  function applyDisplayPrefs() {
+    var root = document.documentElement;
+    root.setAttribute('data-theme', state.display.theme);
+    root.setAttribute('data-size', state.display.size);
+    root.setAttribute('data-spacing', state.display.spacing);
+
+    if (els.themeColorMeta) {
+      els.themeColorMeta.setAttribute('content', THEME_COLORS[state.display.theme] || THEME_COLORS.paper);
+    }
+
+    els.aaPopover.querySelectorAll('[data-set-theme]').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-set-theme') === state.display.theme);
+    });
+    els.aaPopover.querySelectorAll('[data-set-size]').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-set-size') === state.display.size);
+    });
+    els.aaPopover.querySelectorAll('[data-set-spacing]').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-set-spacing') === state.display.spacing);
+    });
+  }
+
+  function setAaOpen(open) {
+    els.aaPopover.hidden = !open;
+    els.aaBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  /* ------------------------------------------------------------------------
+     Toast & Confirm Delete Dialog
+     ------------------------------------------------------------------------ */
+  function showToast(message, onUndo) {
+    clearTimeout(toastTimer);
+    undoHandler = onUndo || null;
+    els.toastText.textContent = message;
+    els.toastUndoBtn.hidden = !undoHandler;
+    els.toast.hidden = false;
+    toastTimer = setTimeout(function () {
+      els.toast.hidden = true;
+      undoHandler = null;
+    }, undoHandler ? 5000 : 2800);
+  }
+
+  function closeConfirm(accepted) {
+    els.confirmBackdrop.hidden = true;
+    if (els.giftModalBackdrop.hidden && els.personModalBackdrop.hidden) {
+      document.body.style.overflow = '';
+    }
+    var fn = confirmResolve;
+    confirmResolve = null;
+    if (fn) fn(accepted);
+  }
+
+  function confirmDelete(opts) {
+    if (confirmResolve) closeConfirm(false);
+    els.confirmTitle.textContent = opts.title || 'Confirm delete';
+    els.confirmMessage.textContent = opts.message || 'Are you sure?';
+    els.confirmOkBtn.textContent = opts.confirmLabel || 'Delete';
+    els.confirmBackdrop.hidden = false;
+    document.body.style.overflow = 'hidden';
+    els.confirmCancelBtn.focus();
+    return new Promise(function (resolve) {
+      confirmResolve = resolve;
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Calculations
+     ------------------------------------------------------------------------ */
+  function matchesFilter(gift, filter) {
+    if (filter === 'to-buy') return !gift.bought;
+    if (filter === 'to-wrap') return gift.bought && !gift.wrapped;
+    if (filter === 'done') return gift.wrapped;
+    return true;
+  }
+
+  function computeTotals(people) {
+    var grandTotal = 0;
+    var spentTotal = 0;
+    var totalBudget = 0;
+    var hasAnyBudget = false;
+    var totalGifts = 0;
+    var boughtGifts = 0;
+    var wrappedGifts = 0;
+    var toBuyCount = 0;
+    var toWrapCount = 0;
+
+    people.forEach(function (person) {
+      if (person.budget !== null && person.budget > 0) {
+        totalBudget += person.budget;
+        hasAnyBudget = true;
       }
-      if (gift.wrapped) {
-        wrappedGifts += 1;
-      } else if (gift.bought) {
-        toWrapCount += 1;
-      }
-    }
-  }
+      person.gifts.forEach(function (gift) {
+        totalGifts += 1;
+        var price = gift.price || 0;
+        grandTotal += price;
+        if (gift.bought) {
+          spentTotal += price;
+          boughtGifts += 1;
+        } else {
+          toBuyCount += 1;
+        }
+        if (gift.wrapped) {
+          wrappedGifts += 1;
+        } else if (gift.bought) {
+          toWrapCount += 1;
+        }
+      });
+    });
 
-  return {
-    grandTotal,
-    spentTotal,
-    remainingTotal: Math.max(0, grandTotal - spentTotal),
-    totalGifts,
-    boughtGifts,
-    wrappedGifts,
-    toBuyCount,
-    toWrapCount,
-  };
-}
-
-function renderSummary(totals) {
-  els.grandTotal.textContent = formatMoney(totals.grandTotal);
-  els.spentTotal.textContent = formatMoney(totals.spentTotal);
-  els.remainingTotal.textContent = formatMoney(totals.remainingTotal);
-
-  const boughtPct = totals.totalGifts ? (totals.boughtGifts / totals.totalGifts) * 100 : 0;
-  const wrappedPct = totals.totalGifts ? (totals.wrappedGifts / totals.totalGifts) * 100 : 0;
-  els.boughtBar.style.width = `${boughtPct}%`;
-  els.wrappedBar.style.width = `${wrappedPct}%`;
-
-  const pCount = data.people.length;
-  const personWord = pCount === 1 ? 'person' : 'people';
-  const giftWord = totals.totalGifts === 1 ? 'gift' : 'gifts';
-
-  if (totals.totalGifts === 0) {
-    els.summaryStats.textContent = `${pCount} ${personWord} · 0 gifts`;
-  } else {
-    els.summaryStats.textContent =
-      `${pCount} ${personWord} · ${totals.totalGifts} ${giftWord} · ` +
-      `${totals.boughtGifts} bought · ${totals.wrappedGifts} wrapped`;
-  }
-
-  // Update filter pill counts
-  document.querySelector('[data-count="all"]').textContent = String(totals.totalGifts);
-  document.querySelector('[data-count="to-buy"]').textContent = String(totals.toBuyCount);
-  document.querySelector('[data-count="to-wrap"]').textContent = String(totals.toWrapCount);
-  document.querySelector('[data-count="done"]').textContent = String(totals.wrappedGifts);
-
-  els.filterPills.forEach((pill) => {
-    const active = pill.dataset.filter === activeFilter;
-    pill.classList.toggle('is-active', active);
-    pill.setAttribute('aria-selected', String(active));
-  });
-}
-
-function buildPersonSubtitle(person) {
-  const total = person.gifts.length;
-  if (total === 0) return 'No gifts yet — tap to add';
-  const toBuy = person.gifts.filter((g) => !g.bought).length;
-  const toWrap = person.gifts.filter((g) => g.bought && !g.wrapped).length;
-  const wrapped = person.gifts.filter((g) => g.wrapped).length;
-
-  if (wrapped === total) {
-    return `<span class="status-badge-done">All ${total} wrapped ✓</span>`;
-  }
-
-  const parts = [];
-  if (toBuy > 0) parts.push(`${toBuy} to buy`);
-  if (toWrap > 0) parts.push(`${toWrap} to wrap`);
-  if (wrapped > 0) parts.push(`${wrapped} wrapped`);
-  return parts.join(' · ');
-}
-
-function renderGiftRow(personId, gift) {
-  const li = document.createElement('li');
-  li.className = `gift-item${gift.wrapped ? ' is-wrapped' : ''}`;
-  li.dataset.giftId = gift.id;
-
-  const urlInfo = parseSafeUrl(gift.store);
-  const metaParts = [];
-  if (gift.price !== null) {
-    metaParts.push(`<span class="gift-price">${escapeHtml(formatMoney(gift.price))}</span>`);
-  }
-  if (urlInfo) {
-    metaParts.push(
-      `<a class="gift-link" href="${escapeHtml(urlInfo.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(urlInfo.label)} ↗</a>`
-    );
-  } else if (gift.store) {
-    metaParts.push(`<span>${escapeHtml(gift.store)}</span>`);
-  }
-  if (gift.note) {
-    metaParts.push(`<span>${escapeHtml(gift.note)}</span>`);
-  }
-
-  li.innerHTML = `
-    <div class="gift-main" role="button" tabindex="0" data-action="edit-gift" data-person-id="${escapeHtml(personId)}" data-gift-id="${escapeHtml(gift.id)}">
-      <div class="gift-title">${escapeHtml(gift.name)}</div>
-      ${metaParts.length ? `<div class="gift-meta">${metaParts.join(' · ')}</div>` : ''}
-    </div>
-    <div class="gift-toggles">
-      <button
-        type="button"
-        class="status-btn${gift.bought ? ' is-bought' : ''}"
-        data-action="toggle-bought"
-        data-person-id="${escapeHtml(personId)}"
-        data-gift-id="${escapeHtml(gift.id)}"
-        aria-pressed="${gift.bought}"
-        title="Mark as bought"
-      >${gift.bought ? '✓ ' : ''}Bought</button>
-      <button
-        type="button"
-        class="status-btn${gift.wrapped ? ' is-wrapped' : ''}"
-        data-action="toggle-wrapped"
-        data-person-id="${escapeHtml(personId)}"
-        data-gift-id="${escapeHtml(gift.id)}"
-        aria-pressed="${gift.wrapped}"
-        title="Mark as wrapped"
-      >${gift.wrapped ? '✓ ' : ''}Wrapped</button>
-    </div>
-  `;
-
-  return li;
-}
-
-function renderPersonCard(person) {
-  const filteredGifts = person.gifts.filter((g) => matchesFilter(g, activeFilter));
-  if (activeFilter !== 'all' && filteredGifts.length === 0) {
-    return null;
-  }
-
-  const isExpanded = activeFilter !== 'all' || expandedIds.has(person.id);
-  const personSum = person.gifts.reduce((acc, g) => acc + (g.price ?? 0), 0);
-
-  const card = document.createElement('article');
-  card.className = `person-card${isExpanded ? ' is-expanded' : ''}`;
-  card.dataset.personId = person.id;
-
-  let budgetHtml = '';
-  let budgetBarHtml = '';
-  if (person.budget !== null && person.budget > 0) {
-    const pct = Math.min(100, (personSum / person.budget) * 100);
-    const isOver = personSum > person.budget;
-    const isWarn = !isOver && pct >= 85;
-    budgetHtml = `<div class="person-budget${isOver ? ' is-over' : ''}">of ${escapeHtml(formatMoney(person.budget))}</div>`;
-    budgetBarHtml = `
-      <div class="budget-bar" aria-hidden="true">
-        <div class="budget-bar-fill${isOver ? ' is-over' : isWarn ? ' is-warn' : ''}" style="width: ${pct}%"></div>
-      </div>
-    `;
-  }
-
-  card.innerHTML = `
-    <div class="person-header">
-      <button
-        type="button"
-        class="person-toggle"
-        data-action="toggle-person"
-        data-person-id="${escapeHtml(person.id)}"
-        aria-expanded="${isExpanded}"
-      >
-        <div class="person-info">
-          <div class="person-name-row">
-            <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="9 18 15 12 9 6"/>
-            </svg>
-            <span class="person-name">${escapeHtml(person.name)}</span>
-          </div>
-          <div class="person-sub">${buildPersonSubtitle(person)}</div>
-        </div>
-        <div class="person-sum-col">
-          <div class="person-sum">${escapeHtml(formatMoney(personSum))}</div>
-          ${budgetHtml}
-        </div>
-      </button>
-      <button
-        type="button"
-        class="person-edit-btn"
-        data-action="edit-person"
-        data-person-id="${escapeHtml(person.id)}"
-        aria-label="Edit ${escapeHtml(person.name)}"
-        title="Edit person or budget"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 20h9"/>
-          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
-        </svg>
-      </button>
-    </div>
-    ${budgetBarHtml}
-  `;
-
-  if (isExpanded) {
-    const body = document.createElement('div');
-    body.className = 'person-body';
-
-    if (activeFilter === 'all') {
-      const form = document.createElement('form');
-      form.className = 'add-gift-form';
-      form.dataset.personId = person.id;
-      form.autocomplete = 'off';
-      form.innerHTML = `
-        <input class="add-gift-name" type="text" placeholder="Add gift idea for ${escapeHtml(person.name)}..." maxlength="120" aria-label="Gift idea for ${escapeHtml(person.name)}" required>
-        <input class="add-gift-price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$" aria-label="Gift price in dollars">
-        <button class="add-gift-btn" type="submit" aria-label="Add gift">+</button>
-      `;
-      body.appendChild(form);
-    }
-
-    if (filteredGifts.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'person-no-gifts';
-      empty.textContent = 'Type a gift idea above and press +';
-      body.appendChild(empty);
-    } else {
-      const ul = document.createElement('ul');
-      ul.className = 'gift-list';
-      for (const gift of filteredGifts) {
-        ul.appendChild(renderGiftRow(person.id, gift));
-      }
-      body.appendChild(ul);
-    }
-
-    card.appendChild(body);
-  }
-
-  return card;
-}
-
-function render() {
-  const totals = computeTotals();
-  renderSummary(totals);
-
-  const hasPeople = data.people.length > 0;
-  els.emptyState.hidden = hasPeople;
-  els.controlsRow.hidden = !hasPeople;
-
-  els.peopleList.innerHTML = '';
-
-  if (!hasPeople) {
-    els.filterEmptyState.hidden = true;
-    return;
-  }
-
-  let renderedCards = 0;
-  for (const person of data.people) {
-    const card = renderPersonCard(person);
-    if (card) {
-      els.peopleList.appendChild(card);
-      renderedCards += 1;
-    }
-  }
-
-  if (renderedCards === 0 && activeFilter !== 'all') {
-    const labels = {
-      'to-buy': 'Everything on your list has been bought!',
-      'to-wrap': 'Nothing waiting to be wrapped right now.',
-      done: 'No wrapped gifts yet.',
+    return {
+      grandTotal: grandTotal,
+      spentTotal: spentTotal,
+      remainingTotal: Math.max(0, grandTotal - spentTotal),
+      totalBudget: totalBudget,
+      hasAnyBudget: hasAnyBudget,
+      totalGifts: totalGifts,
+      boughtGifts: boughtGifts,
+      wrappedGifts: wrappedGifts,
+      toBuyCount: toBuyCount,
+      toWrapCount: toWrapCount,
     };
-    els.filterEmptyText.textContent = labels[activeFilter] || 'Nothing matches this filter.';
-    els.filterEmptyState.hidden = false;
-  } else {
-    els.filterEmptyState.hidden = true;
   }
 
-  // Update Expand all / Collapse all label
-  if (activeFilter !== 'all') {
-    els.toggleAllBtn.hidden = true;
-  } else {
-    els.toggleAllBtn.hidden = data.people.length < 2;
-    const allExpanded = data.people.every((p) => expandedIds.has(p.id));
-    els.toggleAllBtn.textContent = allExpanded ? 'Collapse all' : 'Expand all';
+  /* ------------------------------------------------------------------------
+     Router + Scroll Position Memory
+     ------------------------------------------------------------------------ */
+  function parseRouteFromHash() {
+    var h = (window.location.hash || '#list').replace(/^#/, '').split('/')[0].toLowerCase();
+    if (h === '' || h === 'home' || h === 'list') return 'list';
+    if (h === 'totals' || h === 'summary') return 'totals';
+    if (h === 'settings' || h === 'admin' || h === 'backup') return 'settings';
+    if (h === 'guide') return 'guide';
+    return 'list';
   }
-}
 
-function closeConfirm(accepted) {
-  els.confirmBackdrop.hidden = true;
-  if (
-    els.giftSheetBackdrop.hidden &&
-    els.personSheetBackdrop.hidden &&
-    els.settingsSheetBackdrop.hidden
-  ) {
-    document.body.style.overflow = '';
+  function saveScrollForRoute(route) {
+    try {
+      sessionStorage.setItem('gift_scroll_' + route, String(window.scrollY || 0));
+    } catch (e) { /* ignore */ }
   }
-  const resolve = confirmResolve;
-  confirmResolve = null;
-  resolve?.(accepted);
-}
 
-function confirmDelete({ title, message, confirmLabel = 'Delete' }) {
-  if (confirmResolve) closeConfirm(false);
-  els.confirmTitle.textContent = title;
-  els.confirmMessage.textContent = message;
-  els.confirmOkBtn.textContent = confirmLabel;
-  els.confirmBackdrop.hidden = false;
-  document.body.style.overflow = 'hidden';
-  els.confirmCancelBtn.focus();
-  return new Promise((resolve) => {
-    confirmResolve = resolve;
-  });
-}
-
-// Sheet helpers
-function openSheet(backdropEl) {
-  backdropEl.hidden = false;
-  document.body.style.overflow = 'hidden';
-}
-
-function closeAllSheets() {
-  els.giftSheetBackdrop.hidden = true;
-  els.personSheetBackdrop.hidden = true;
-  els.settingsSheetBackdrop.hidden = true;
-  document.body.style.overflow = '';
-}
-
-function openEditGiftSheet(personId, giftId) {
-  const person = data.people.find((p) => p.id === personId);
-  const gift = person?.gifts.find((g) => g.id === giftId);
-  if (!gift) return;
-
-  els.editGiftPersonId.value = personId;
-  els.editGiftId.value = giftId;
-  els.editGiftName.value = gift.name;
-  els.editGiftPrice.value = gift.price !== null ? String(gift.price) : '';
-  els.editGiftStore.value = gift.store;
-  els.editGiftNote.value = gift.note;
-  els.editGiftBought.checked = gift.bought;
-  els.editGiftWrapped.checked = gift.wrapped;
-
-  openSheet(els.giftSheetBackdrop);
-  els.editGiftName.focus();
-}
-
-function openEditPersonSheet(personId) {
-  const person = data.people.find((p) => p.id === personId);
-  if (!person) return;
-
-  els.editPersonId.value = personId;
-  els.editPersonName.value = person.name;
-  els.editPersonBudget.value = person.budget !== null ? String(person.budget) : '';
-
-  openSheet(els.personSheetBackdrop);
-  els.editPersonName.focus();
-}
-
-// Event Listeners
-els.addPersonForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const name = els.personNameInput.value.trim();
-  if (!name) return;
-
-  const budget = storage.sanitizeNumber(els.personBudgetInput.value);
-  const newPerson = {
-    id: storage.generateId('person'),
-    name,
-    budget,
-    gifts: [],
-    createdAt: Date.now(),
-  };
-
-  data.people.push(newPerson);
-  expandedIds.add(newPerson.id);
-  activeFilter = 'all';
-  savePrefsExpanded();
-
-  els.personNameInput.value = '';
-  els.personBudgetInput.value = '';
-
-  await persistAndRender(newPerson.id);
-});
-
-els.peopleList.addEventListener('submit', async (e) => {
-  const form = e.target.closest('.add-gift-form');
-  if (!form) return;
-  e.preventDefault();
-
-  const personId = form.dataset.personId;
-  const nameInput = form.querySelector('.add-gift-name');
-  const priceInput = form.querySelector('.add-gift-price');
-  const name = nameInput.value.trim();
-  if (!name) return;
-
-  const person = data.people.find((p) => p.id === personId);
-  if (!person) return;
-
-  person.gifts.unshift({
-    id: storage.generateId('gift'),
-    name,
-    price: storage.sanitizeNumber(priceInput.value),
-    bought: false,
-    wrapped: false,
-    store: '',
-    note: '',
-    createdAt: Date.now(),
-  });
-
-  await persistAndRender(personId);
-});
-
-els.peopleList.addEventListener('click', async (e) => {
-  // Let external store links open normally without opening the edit sheet
-  if (e.target.closest('a.gift-link')) return;
-
-  const actionEl = e.target.closest('[data-action]');
-  if (!actionEl) return;
-
-  const action = actionEl.dataset.action;
-  const personId = actionEl.dataset.personId;
-  const giftId = actionEl.dataset.giftId;
-
-  if (action === 'toggle-person') {
-    if (activeFilter !== 'all') return;
-    if (expandedIds.has(personId)) {
-      expandedIds.delete(personId);
-    } else {
-      expandedIds.add(personId);
+  function restoreScrollForRoute(route) {
+    try {
+      var saved = parseInt(sessionStorage.getItem('gift_scroll_' + route) || '0', 10);
+      window.scrollTo(0, Number.isFinite(saved) ? saved : 0);
+    } catch (e) {
+      window.scrollTo(0, 0);
     }
-    savePrefsExpanded();
-    render();
-    return;
   }
 
-  if (action === 'edit-person') {
-    openEditPersonSheet(personId);
-    return;
+  function updateNavHighlight(route) {
+    document.querySelectorAll('[data-route-link]').forEach(function (a) {
+      var target = a.getAttribute('data-route-link');
+      var active = target === route;
+      a.classList.toggle('is-active', active);
+      if (active) {
+        a.setAttribute('aria-current', 'page');
+      } else {
+        a.removeAttribute('aria-current');
+      }
+    });
   }
 
-  if (action === 'edit-gift') {
-    openEditGiftSheet(personId, giftId);
-    return;
+  function navigateToRoute(nextRoute, isHashChange) {
+    if (state.route !== nextRoute) {
+      saveScrollForRoute(state.route);
+      if (state.route === 'settings' && window.AppAdmin) {
+        window.AppAdmin.resetOpenState();
+      }
+      state.route = nextRoute;
+    }
+    updateNavHighlight(state.route);
+    renderCurrentRoute();
+    if (isHashChange) {
+      requestAnimationFrame(function () {
+        restoreScrollForRoute(state.route);
+      });
+    }
   }
 
-  if (action === 'toggle-bought' || action === 'toggle-wrapped') {
-    const person = data.people.find((p) => p.id === personId);
-    const gift = person?.gifts.find((g) => g.id === giftId);
+  /* ------------------------------------------------------------------------
+     View: Gifts List (#list)
+     ------------------------------------------------------------------------ */
+  function buildPersonSubtitle(person) {
+    var total = person.gifts.length;
+    if (total === 0) return 'No gifts yet — tap to add';
+    var toBuy = 0;
+    var toWrap = 0;
+    var wrapped = 0;
+    person.gifts.forEach(function (g) {
+      if (g.wrapped) wrapped += 1;
+      else if (g.bought) toWrap += 1;
+      else toBuy += 1;
+    });
+    if (wrapped === total) {
+      return '<span class="status-complete">All ' + total + ' wrapped ✓</span>';
+    }
+    var parts = [];
+    if (toBuy > 0) parts.push(toBuy + ' to buy');
+    if (toWrap > 0) parts.push(toWrap + ' to wrap');
+    if (wrapped > 0) parts.push(wrapped + ' wrapped');
+    return parts.join(' · ');
+  }
+
+  function renderGiftRowHtml(personId, gift) {
+    var urlInfo = parseSafeUrl(gift.store);
+    var metaParts = [];
+    if (gift.price !== null) {
+      metaParts.push('<span class="gift-price">' + escapeHtml(formatMoney(gift.price)) + '</span>');
+    }
+    if (urlInfo) {
+      metaParts.push(
+        '<a class="gift-link" href="' + escapeHtml(urlInfo.href) + '" target="_blank" rel="noopener noreferrer">' +
+        escapeHtml(urlInfo.label) + ' ↗</a>'
+      );
+    } else if (gift.store) {
+      metaParts.push('<span>' + escapeHtml(gift.store) + '</span>');
+    }
+    if (gift.note) {
+      metaParts.push('<span>' + escapeHtml(gift.note) + '</span>');
+    }
+
+    return (
+      '<li class="gift-item' + (gift.wrapped ? ' is-wrapped' : '') + '">' +
+        '<div class="gift-main" role="button" tabindex="0" data-action="edit-gift" data-person-id="' + escapeHtml(personId) + '" data-gift-id="' + escapeHtml(gift.id) + '">' +
+          '<div class="gift-title">' + escapeHtml(gift.name) + '</div>' +
+          (metaParts.length ? '<div class="gift-meta">' + metaParts.join(' · ') + '</div>' : '') +
+        '</div>' +
+        '<div class="gift-toggles">' +
+          '<button type="button" class="status-toggle' + (gift.bought ? ' is-bought' : '') + '" data-action="toggle-bought" data-person-id="' + escapeHtml(personId) + '" data-gift-id="' + escapeHtml(gift.id) + '" aria-pressed="' + gift.bought + '">' +
+            (gift.bought ? '✓ ' : '') + 'Bought' +
+          '</button>' +
+          '<button type="button" class="status-toggle' + (gift.wrapped ? ' is-wrapped' : '') + '" data-action="toggle-wrapped" data-person-id="' + escapeHtml(personId) + '" data-gift-id="' + escapeHtml(gift.id) + '" aria-pressed="' + gift.wrapped + '">' +
+            (gift.wrapped ? '✓ ' : '') + 'Wrapped' +
+          '</button>' +
+        '</div>' +
+      '</li>'
+    );
+  }
+
+  function renderListView(focusPersonGiftInputId) {
+    var totals = computeTotals(state.people);
+    var boughtPct = totals.totalGifts ? (totals.boughtGifts / totals.totalGifts) * 100 : 0;
+    var wrappedPct = totals.totalGifts ? (totals.wrappedGifts / totals.totalGifts) * 100 : 0;
+    var pCount = state.people.length;
+
+    var filterLabels = {
+      'to-buy': 'To Buy',
+      'to-wrap': 'To Wrap',
+      done: 'Wrapped',
+    };
+
+    var filteredGiftCount = 0;
+    var cardsHtml = '';
+
+    state.people.forEach(function (person) {
+      var visibleGifts = person.gifts.filter(function (g) { return matchesFilter(g, state.filter); });
+      if (state.filter !== 'all' && visibleGifts.length === 0) return;
+      filteredGiftCount += visibleGifts.length;
+
+      var isExpanded = state.filter !== 'all' || state.expandedIds.has(person.id);
+      var personSum = person.gifts.reduce(function (acc, g) { return acc + (g.price || 0); }, 0);
+
+      var budgetHtml = '';
+      var hairlineHtml = '';
+      if (person.budget !== null && person.budget > 0) {
+        var pct = Math.min(100, (personSum / person.budget) * 100);
+        var isOver = personSum > person.budget;
+        var isWarn = !isOver && pct >= 85;
+        budgetHtml = '<div class="person-budget' + (isOver ? ' is-over' : '') + '">of ' + escapeHtml(formatMoney(person.budget)) + '</div>';
+        hairlineHtml =
+          '<div class="budget-hairline" aria-hidden="true">' +
+            '<div class="budget-hairline-fill' + (isOver ? ' is-over' : isWarn ? ' is-warn' : '') + '" style="width:' + pct + '%"></div>' +
+          '</div>';
+      }
+
+      var bodyHtml = '';
+      if (isExpanded) {
+        var addFormHtml = state.filter === 'all'
+          ? '<form class="add-gift-form" data-person-id="' + escapeHtml(person.id) + '" autocomplete="off">' +
+              '<input class="add-gift-name" type="text" placeholder="Add gift idea for ' + escapeHtml(person.name) + '..." maxlength="120" aria-label="Gift idea for ' + escapeHtml(person.name) + '" required>' +
+              '<input class="add-gift-price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$" aria-label="Price">' +
+              '<button class="add-gift-submit" type="submit" aria-label="Add gift">+</button>' +
+            '</form>'
+          : '';
+
+        var listHtml = visibleGifts.length === 0
+          ? '<div class="person-empty-gifts">Type a gift idea above and tap +</div>'
+          : '<ul class="gift-list">' + visibleGifts.map(function (g) { return renderGiftRowHtml(person.id, g); }).join('') + '</ul>';
+
+        bodyHtml = '<div class="person-body">' + addFormHtml + listHtml + '</div>';
+      }
+
+      cardsHtml +=
+        '<article class="person-card' + (isExpanded ? ' is-expanded' : '') + '" data-person-id="' + escapeHtml(person.id) + '">' +
+          '<div class="person-header">' +
+            '<button type="button" class="person-toggle" data-action="toggle-person" data-person-id="' + escapeHtml(person.id) + '" aria-expanded="' + isExpanded + '">' +
+              '<div class="person-info">' +
+                '<div class="person-name-row">' +
+                  '<svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>' +
+                  '<span class="person-name">' + escapeHtml(person.name) + '</span>' +
+                '</div>' +
+                '<div class="person-sub">' + buildPersonSubtitle(person) + '</div>' +
+              '</div>' +
+              '<div class="person-sum-col">' +
+                '<div class="person-sum">' + escapeHtml(formatMoney(personSum)) + '</div>' +
+                budgetHtml +
+              '</div>' +
+            '</button>' +
+            '<button type="button" class="icon-action-btn" data-action="edit-person" data-person-id="' + escapeHtml(person.id) + '" aria-label="Edit ' + escapeHtml(person.name) + '" title="Edit person or budget">' +
+              '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>' +
+            '</button>' +
+          '</div>' +
+          hairlineHtml +
+          bodyHtml +
+        '</article>';
+    });
+
+    var allExpanded = pCount > 0 && state.people.every(function (p) { return state.expandedIds.has(p.id); });
+
+    var controlsHtml = pCount > 0
+      ? '<div class="toolbar-row">' +
+          '<div class="filter-strip" role="tablist" aria-label="Filter gifts">' +
+            '<button type="button" class="filter-pill' + (state.filter === 'all' ? ' is-active' : '') + '" data-filter="all" role="tab" aria-selected="' + (state.filter === 'all') + '">All <span class="pill-count">' + totals.totalGifts + '</span></button>' +
+            '<button type="button" class="filter-pill' + (state.filter === 'to-buy' ? ' is-active' : '') + '" data-filter="to-buy" role="tab" aria-selected="' + (state.filter === 'to-buy') + '">To Buy <span class="pill-count">' + totals.toBuyCount + '</span></button>' +
+            '<button type="button" class="filter-pill' + (state.filter === 'to-wrap' ? ' is-active' : '') + '" data-filter="to-wrap" role="tab" aria-selected="' + (state.filter === 'to-wrap') + '">To Wrap <span class="pill-count">' + totals.toWrapCount + '</span></button>' +
+            '<button type="button" class="filter-pill' + (state.filter === 'done' ? ' is-active' : '') + '" data-filter="done" role="tab" aria-selected="' + (state.filter === 'done') + '">Wrapped <span class="pill-count">' + totals.wrappedGifts + '</span></button>' +
+          '</div>' +
+          (state.filter === 'all' && pCount >= 2
+            ? '<button type="button" class="text-link-btn" id="toggleAllBtn">' + (allExpanded ? 'Collapse all' : 'Expand all') + '</button>'
+            : '') +
+        '</div>'
+      : '';
+
+    var activeFilterBarHtml = state.filter !== 'all' && pCount > 0
+      ? '<div class="active-filter-bar">' +
+          '<span>Showing <strong>' + filteredGiftCount + '</strong> of ' + totals.totalGifts + ' gifts</span>' +
+          '<span class="active-filter-chip">' + escapeHtml(filterLabels[state.filter]) +
+            '<button type="button" class="chip-remove" data-reset-filter="1" aria-label="Clear filter">×</button>' +
+          '</span>' +
+        '</div>'
+      : '';
+
+    var contentHtml = '';
+    if (pCount === 0) {
+      contentHtml =
+        '<div class="empty-card">' +
+          '<h2>Your gift list is ready</h2>' +
+          '<p>Add someone above to start logging ideas, prices, and what is bought or wrapped.</p>' +
+          '<button type="button" class="btn btn-ghost" id="emptyLoadSampleBtn">Load sample family</button>' +
+        '</div>';
+    } else if (!cardsHtml) {
+      var emptyMsgs = {
+        'to-buy': 'Everything on your list has been bought.',
+        'to-wrap': 'Nothing waiting to be wrapped right now.',
+        done: 'No gifts marked wrapped yet.',
+      };
+      contentHtml =
+        '<div class="empty-card">' +
+          '<p>' + escapeHtml(emptyMsgs[state.filter] || 'Nothing matches this filter.') + '</p>' +
+          '<button type="button" class="btn btn-ghost" data-reset-filter="1">Show all gifts</button>' +
+        '</div>';
+    } else {
+      contentHtml = '<div class="people-list">' + cardsHtml + '</div>';
+    }
+
+    els.viewRoot.innerHTML =
+      '<section class="ledger-card" aria-label="Spending summary">' +
+        '<div class="ledger-top">' +
+          '<div>' +
+            '<div class="ledger-label">Total Planned</div>' +
+            '<div class="ledger-total">' + escapeHtml(formatMoney(totals.grandTotal)) + '</div>' +
+          '</div>' +
+          '<div class="ledger-splits">' +
+            '<div>Spent: <strong>' + escapeHtml(formatMoney(totals.spentTotal)) + '</strong></div>' +
+            '<div>Left: <strong>' + escapeHtml(formatMoney(totals.remainingTotal)) + '</strong></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="progress-track" aria-hidden="true">' +
+          '<div class="progress-bought" style="width:' + boughtPct + '%"></div>' +
+          '<div class="progress-wrapped" style="width:' + wrappedPct + '%"></div>' +
+        '</div>' +
+        '<div class="ledger-meta">' +
+          '<span>' + pCount + (pCount === 1 ? ' person' : ' people') + ' · ' + totals.totalGifts + (totals.totalGifts === 1 ? ' gift' : ' gifts') + ' · ' + totals.boughtGifts + ' bought · ' + totals.wrappedGifts + ' wrapped</span>' +
+          (totals.hasAnyBudget ? '<span>Budgets: ' + escapeHtml(formatMoney(totals.totalBudget)) + '</span>' : '') +
+        '</div>' +
+      '</section>' +
+
+      '<form id="addPersonForm" class="quick-add-form" autocomplete="off">' +
+        '<input id="personNameInput" class="input-name" type="text" placeholder="Add person (e.g. Mom, Dad)..." maxlength="40" aria-label="Person name" required>' +
+        '<input id="personBudgetInput" class="input-budget" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$ Budget" aria-label="Optional budget">' +
+        '<button type="submit" class="btn btn-primary">Add</button>' +
+      '</form>' +
+
+      controlsHtml +
+      activeFilterBarHtml +
+      contentHtml;
+
+    bindListViewEvents();
+
+    if (focusPersonGiftInputId) {
+      var targetInput = els.viewRoot.querySelector(
+        '[data-person-id="' + CSS.escape(focusPersonGiftInputId) + '"] .add-gift-name'
+      );
+      if (targetInput) targetInput.focus();
+    }
+  }
+
+  function bindListViewEvents() {
+    var addPersonForm = document.getElementById('addPersonForm');
+    if (addPersonForm) {
+      addPersonForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var nameInput = document.getElementById('personNameInput');
+        var budgetInput = document.getElementById('personBudgetInput');
+        var name = nameInput.value.trim();
+        if (!name) return;
+
+        var newPerson = {
+          id: window.AppDB.generateId('person'),
+          name: name,
+          budget: window.AppDB.sanitizeNumber(budgetInput.value),
+          gifts: [],
+          createdAt: Date.now(),
+        };
+        state.expandedIds.add(newPerson.id);
+        state.filter = 'all';
+        saveExpandedIds();
+
+        window.AppDB.saveItem(newPerson).then(function () {
+          renderListView(newPerson.id);
+        });
+      });
+    }
+
+    var emptySampleBtn = document.getElementById('emptyLoadSampleBtn');
+    if (emptySampleBtn) {
+      emptySampleBtn.addEventListener('click', loadSampleFamily);
+    }
+
+    var toggleAllBtn = document.getElementById('toggleAllBtn');
+    if (toggleAllBtn) {
+      toggleAllBtn.addEventListener('click', function () {
+        var allExp = state.people.every(function (p) { return state.expandedIds.has(p.id); });
+        if (allExp) state.expandedIds.clear();
+        else state.people.forEach(function (p) { state.expandedIds.add(p.id); });
+        saveExpandedIds();
+        renderListView();
+      });
+    }
+
+    els.viewRoot.querySelectorAll('[data-filter]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.filter = btn.getAttribute('data-filter');
+        renderListView();
+      });
+    });
+
+    els.viewRoot.querySelectorAll('[data-reset-filter]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.filter = 'all';
+        renderListView();
+      });
+    });
+
+    els.viewRoot.querySelectorAll('.add-gift-form').forEach(function (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var personId = form.getAttribute('data-person-id');
+        var person = state.people.find(function (p) { return p.id === personId; });
+        if (!person) return;
+
+        var nameVal = form.querySelector('.add-gift-name').value.trim();
+        var priceVal = form.querySelector('.add-gift-price').value;
+        if (!nameVal) return;
+
+        var updated = JSON.parse(JSON.stringify(person));
+        updated.gifts.unshift({
+          id: window.AppDB.generateId('gift'),
+          name: nameVal,
+          price: window.AppDB.sanitizeNumber(priceVal),
+          bought: false,
+          wrapped: false,
+          store: '',
+          note: '',
+          createdAt: Date.now(),
+        });
+
+        window.AppDB.saveItem(updated).then(function () {
+          renderListView(personId);
+        });
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     View: Totals Summary (#totals)
+     ------------------------------------------------------------------------ */
+  function renderTotalsView() {
+    var totals = computeTotals(state.people);
+
+    if (state.people.length === 0) {
+      els.viewRoot.innerHTML =
+        '<div class="page-header"><div><h1 class="page-title">Person Totals</h1><p class="page-subtitle">At-a-glance spending sums for everyone on your list.</p></div></div>' +
+        '<div class="empty-card"><h2>No totals yet</h2><p>Add family members and gifts on the Gifts tab to see per-person sums here.</p><a class="btn btn-primary" href="#list">Go to Gifts</a></div>';
+      return;
+    }
+
+    var rowsHtml = state.people.map(function (person) {
+      var planned = 0;
+      var spent = 0;
+      var wrapped = 0;
+      person.gifts.forEach(function (g) {
+        var price = g.price || 0;
+        planned += price;
+        if (g.bought) spent += price;
+        if (g.wrapped) wrapped += 1;
+      });
+      var isOver = person.budget !== null && person.budget > 0 && planned > person.budget;
+      var budgetCell = person.budget !== null && person.budget > 0 ? formatMoney(person.budget) : '—';
+
+      return (
+        '<div class="totals-row">' +
+          '<button type="button" class="totals-person-btn" data-jump-person="' + escapeHtml(person.id) + '">' +
+            '<span class="totals-person-name">' + escapeHtml(person.name) + '</span>' +
+            '<span class="totals-person-meta">' + person.gifts.length + ' gifts · ' + wrapped + ' wrapped</span>' +
+          '</button>' +
+          '<div class="totals-num">' + escapeHtml(formatMoney(spent)) + '</div>' +
+          '<div class="totals-num' + (isOver ? ' is-over' : '') + '">' + escapeHtml(formatMoney(planned)) + '</div>' +
+          '<div class="totals-num">' + escapeHtml(budgetCell) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    els.viewRoot.innerHTML =
+      '<div class="page-header">' +
+        '<div>' +
+          '<h1 class="page-title">Person Totals</h1>' +
+          '<p class="page-subtitle">Tap any person to jump straight to their gifts.</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="totals-table-card">' +
+        '<div class="totals-row is-head">' +
+          '<div>Person</div>' +
+          '<div class="totals-num">Spent</div>' +
+          '<div class="totals-num">Planned</div>' +
+          '<div class="totals-num">Budget</div>' +
+        '</div>' +
+        rowsHtml +
+        '<div class="totals-row is-grand">' +
+          '<div>Total (' + state.people.length + ')</div>' +
+          '<div class="totals-num">' + escapeHtml(formatMoney(totals.spentTotal)) + '</div>' +
+          '<div class="totals-num">' + escapeHtml(formatMoney(totals.grandTotal)) + '</div>' +
+          '<div class="totals-num">' + (totals.hasAnyBudget ? escapeHtml(formatMoney(totals.totalBudget)) : '—') + '</div>' +
+        '</div>' +
+      '</div>';
+
+    els.viewRoot.querySelectorAll('[data-jump-person]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var pid = btn.getAttribute('data-jump-person');
+        state.expandedIds.add(pid);
+        state.filter = 'all';
+        saveExpandedIds();
+        window.location.hash = '#list';
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     View: Settings & Guide
+     ------------------------------------------------------------------------ */
+  function renderCurrentRoute() {
+    if (state.route === 'list') {
+      renderListView();
+    } else if (state.route === 'totals') {
+      renderTotalsView();
+    } else if (state.route === 'settings') {
+      window.AppAdmin.render(els.viewRoot, {
+        people: state.people,
+        onExport: exportBackupFile,
+        onImport: importBackupFile,
+        onLoadSample: loadSampleFamily,
+        onClearAll: clearAllWithConfirm,
+      });
+    } else if (state.route === 'guide') {
+      window.AppGuide.render(els.viewRoot, showToast);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Backup, Sample & Clear Actions
+     ------------------------------------------------------------------------ */
+  function exportBackupFile() {
+    window.AppDB.exportAllData().then(function (bundle) {
+      var json = JSON.stringify(bundle, null, 2);
+      var blob = new Blob([json], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'gift-tracker-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('JSON backup downloaded');
+    });
+  }
+
+  function importBackupFile(file, replace) {
+    file.text().then(function (text) {
+      var parsed = JSON.parse(text);
+      var previous = JSON.parse(JSON.stringify(state.people));
+      return window.AppDB.restoreBackup(parsed, { replace: replace }).then(function (saved) {
+        saved.slice(0, 2).forEach(function (p) { state.expandedIds.add(p.id); });
+        saveExpandedIds();
+        showToast((replace ? 'Replaced with ' : 'Imported ') + saved.length + ' people', function () {
+          window.AppDB.batchImportItems(previous, { replace: true });
+        });
+      });
+    }).catch(function (err) {
+      showToast((err && err.message) || 'Could not read backup JSON');
+    });
+  }
+
+  function loadSampleFamily() {
+    var sample = window.SampleData.createSamplePeople();
+    window.AppDB.batchImportItems(sample, { replace: false }).then(function () {
+      state.expandedIds.add(sample[0].id);
+      state.expandedIds.add(sample[1].id);
+      saveExpandedIds();
+      showToast('Sample family loaded');
+      if (state.route !== 'list') {
+        window.location.hash = '#list';
+      }
+    });
+  }
+
+  function clearAllWithConfirm() {
+    if (state.people.length === 0) {
+      showToast('List is already empty');
+      return;
+    }
+    var totalPeople = state.people.length;
+    var totalGifts = state.people.reduce(function (sum, p) { return sum + p.gifts.length; }, 0);
+    confirmDelete({
+      title: 'Clear entire list?',
+      message: 'This will remove ' + totalPeople + (totalPeople === 1 ? ' person' : ' people') + ' and ' + totalGifts + (totalGifts === 1 ? ' gift' : ' gifts') + ' from this device.',
+      confirmLabel: 'Clear all',
+    }).then(function (confirmed) {
+      if (!confirmed) return;
+      var previous = JSON.parse(JSON.stringify(state.people));
+      state.expandedIds.clear();
+      saveExpandedIds();
+      window.AppDB.clearAllItems().then(function () {
+        showToast('Cleared all gifts', function () {
+          window.AppDB.batchImportItems(previous, { replace: true });
+        });
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Edit Gift & Edit Person Modals (All deletes require confirmation)
+     ------------------------------------------------------------------------ */
+  function closeModals() {
+    els.giftModalBackdrop.hidden = true;
+    els.personModalBackdrop.hidden = true;
+    if (els.confirmBackdrop.hidden) {
+      document.body.style.overflow = '';
+    }
+  }
+
+  function openEditGiftModal(personId, giftId) {
+    var person = state.people.find(function (p) { return p.id === personId; });
+    var gift = person && person.gifts.find(function (g) { return g.id === giftId; });
     if (!gift) return;
 
-    if (action === 'toggle-bought') {
-      gift.bought = !gift.bought;
-      if (!gift.bought) gift.wrapped = false;
-    } else {
-      gift.wrapped = !gift.wrapped;
-      if (gift.wrapped) gift.bought = true;
+    els.editGiftPersonId.value = personId;
+    els.editGiftId.value = giftId;
+    els.editGiftName.value = gift.name;
+    els.editGiftPrice.value = gift.price !== null ? String(gift.price) : '';
+    els.editGiftStore.value = gift.store;
+    els.editGiftNote.value = gift.note;
+    els.editGiftBought.checked = gift.bought;
+    els.editGiftWrapped.checked = gift.wrapped;
+
+    els.giftModalBackdrop.hidden = false;
+    document.body.style.overflow = 'hidden';
+    els.editGiftName.focus();
+  }
+
+  function openEditPersonModal(personId) {
+    var person = state.people.find(function (p) { return p.id === personId; });
+    if (!person) return;
+
+    els.editPersonId.value = personId;
+    els.editPersonName.value = person.name;
+    els.editPersonBudget.value = person.budget !== null ? String(person.budget) : '';
+
+    els.personModalBackdrop.hidden = false;
+    document.body.style.overflow = 'hidden';
+    els.editPersonName.focus();
+  }
+
+  /* ------------------------------------------------------------------------
+     Delegated Interactions on List View
+     ------------------------------------------------------------------------ */
+  els.viewRoot.addEventListener('click', function (e) {
+    if (e.target.closest('a.gift-link')) return;
+    var actionEl = e.target.closest('[data-action]');
+    if (!actionEl) return;
+
+    var action = actionEl.getAttribute('data-action');
+    var personId = actionEl.getAttribute('data-person-id');
+    var giftId = actionEl.getAttribute('data-gift-id');
+
+    if (action === 'toggle-person') {
+      if (state.filter !== 'all') return;
+      if (state.expandedIds.has(personId)) state.expandedIds.delete(personId);
+      else state.expandedIds.add(personId);
+      saveExpandedIds();
+      renderListView();
+      return;
     }
 
-    await persistAndRender();
-  }
-});
+    if (action === 'edit-person') {
+      openEditPersonModal(personId);
+      return;
+    }
 
-els.peopleList.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  const giftMain = e.target.closest('.gift-main[data-action="edit-gift"]');
-  if (!giftMain) return;
-  e.preventDefault();
-  openEditGiftSheet(giftMain.dataset.personId, giftMain.dataset.giftId);
-});
+    if (action === 'edit-gift') {
+      openEditGiftModal(personId, giftId);
+      return;
+    }
 
-// Filters & Expand/Collapse All
-els.filterPills.forEach((pill) => {
-  pill.addEventListener('click', () => {
-    activeFilter = pill.dataset.filter;
-    render();
+    if (action === 'toggle-bought' || action === 'toggle-wrapped') {
+      var person = state.people.find(function (p) { return p.id === personId; });
+      if (!person) return;
+      var updated = JSON.parse(JSON.stringify(person));
+      var gift = updated.gifts.find(function (g) { return g.id === giftId; });
+      if (!gift) return;
+
+      if (action === 'toggle-bought') {
+        gift.bought = !gift.bought;
+        if (!gift.bought) gift.wrapped = false;
+      } else {
+        gift.wrapped = !gift.wrapped;
+        if (gift.wrapped) gift.bought = true;
+      }
+      window.AppDB.saveItem(updated);
+    }
   });
-});
 
-els.resetFilterBtn.addEventListener('click', () => {
-  activeFilter = 'all';
-  render();
-});
-
-els.toggleAllBtn.addEventListener('click', () => {
-  const allExpanded = data.people.every((p) => expandedIds.has(p.id));
-  if (allExpanded) {
-    expandedIds.clear();
-  } else {
-    data.people.forEach((p) => expandedIds.add(p.id));
-  }
-  savePrefsExpanded();
-  render();
-});
-
-// Sample Data Button
-els.loadSampleBtn.addEventListener('click', async () => {
-  data = storage.createSampleData();
-  expandedIds = new Set(data.people.slice(0, 2).map((p) => p.id));
-  savePrefsExpanded();
-  await persistAndRender();
-  showToast('Sample family loaded');
-});
-
-// Edit Gift Sheet Events
-els.editGiftWrapped.addEventListener('change', () => {
-  if (els.editGiftWrapped.checked) {
-    els.editGiftBought.checked = true;
-  }
-});
-
-els.editGiftBought.addEventListener('change', () => {
-  if (!els.editGiftBought.checked) {
-    els.editGiftWrapped.checked = false;
-  }
-});
-
-els.editGiftForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const person = data.people.find((p) => p.id === els.editGiftPersonId.value);
-  const gift = person?.gifts.find((g) => g.id === els.editGiftId.value);
-  if (!gift) return;
-
-  const name = els.editGiftName.value.trim();
-  if (!name) return;
-
-  gift.name = name;
-  gift.price = storage.sanitizeNumber(els.editGiftPrice.value);
-  gift.store = els.editGiftStore.value.trim();
-  gift.note = els.editGiftNote.value.trim();
-  gift.wrapped = els.editGiftWrapped.checked;
-  gift.bought = gift.wrapped ? true : els.editGiftBought.checked;
-
-  closeAllSheets();
-  await persistAndRender();
-});
-
-els.deleteGiftBtn.addEventListener('click', async () => {
-  const personId = els.editGiftPersonId.value;
-  const giftId = els.editGiftId.value;
-  const person = data.people.find((p) => p.id === personId);
-  if (!person) return;
-
-  const idx = person.gifts.findIndex((g) => g.id === giftId);
-  if (idx === -1) return;
-
-  const gift = person.gifts[idx];
-  const confirmed = await confirmDelete({
-    title: 'Delete gift?',
-    message: `Are you sure you want to delete "${gift.name}" from ${person.name}’s list?`,
-    confirmLabel: 'Delete',
+  els.viewRoot.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var el = e.target.closest('.gift-main[data-action="edit-gift"]');
+    if (!el) return;
+    e.preventDefault();
+    openEditGiftModal(el.getAttribute('data-person-id'), el.getAttribute('data-gift-id'));
   });
-  if (!confirmed) return;
 
-  const [removed] = person.gifts.splice(idx, 1);
-  closeAllSheets();
-  await persistAndRender();
-
-  showToast(`Deleted "${removed.name}"`, async () => {
-    const target = data.people.find((p) => p.id === personId);
-    if (!target) return;
-    target.gifts.splice(Math.min(idx, target.gifts.length), 0, removed);
-    await persistAndRender();
+  // Gift Modal Events
+  els.editGiftWrapped.addEventListener('change', function () {
+    if (els.editGiftWrapped.checked) els.editGiftBought.checked = true;
   });
-});
-
-// Edit Person Sheet Events
-els.editPersonForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const person = data.people.find((p) => p.id === els.editPersonId.value);
-  if (!person) return;
-
-  const name = els.editPersonName.value.trim();
-  if (!name) return;
-
-  person.name = name;
-  person.budget = storage.sanitizeNumber(els.editPersonBudget.value);
-
-  closeAllSheets();
-  await persistAndRender();
-});
-
-els.deletePersonBtn.addEventListener('click', async () => {
-  const personId = els.editPersonId.value;
-  const idx = data.people.findIndex((p) => p.id === personId);
-  if (idx === -1) return;
-
-  const person = data.people[idx];
-  const giftCount = person.gifts.length;
-  const giftNote =
-    giftCount > 0
-      ? ` and ${giftCount === 1 ? 'their 1 gift' : `all ${giftCount} of their gifts`}`
-      : '';
-  const confirmed = await confirmDelete({
-    title: `Remove ${person.name}?`,
-    message: `Are you sure you want to remove ${person.name}${giftNote}?`,
-    confirmLabel: 'Remove',
+  els.editGiftBought.addEventListener('change', function () {
+    if (!els.editGiftBought.checked) els.editGiftWrapped.checked = false;
   });
-  if (!confirmed) return;
 
-  const [removed] = data.people.splice(idx, 1);
-  expandedIds.delete(personId);
-  savePrefsExpanded();
-  closeAllSheets();
-  await persistAndRender();
+  els.editGiftForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var personId = els.editGiftPersonId.value;
+    var giftId = els.editGiftId.value;
+    var person = state.people.find(function (p) { return p.id === personId; });
+    if (!person) return;
 
-  showToast(`Removed ${removed.name}`, async () => {
-    data.people.splice(Math.min(idx, data.people.length), 0, removed);
-    expandedIds.add(removed.id);
-    savePrefsExpanded();
-    await persistAndRender();
+    var updated = JSON.parse(JSON.stringify(person));
+    var gift = updated.gifts.find(function (g) { return g.id === giftId; });
+    if (!gift) return;
+
+    var name = els.editGiftName.value.trim();
+    if (!name) return;
+
+    gift.name = name;
+    gift.price = window.AppDB.sanitizeNumber(els.editGiftPrice.value);
+    gift.store = els.editGiftStore.value.trim();
+    gift.note = els.editGiftNote.value.trim();
+    gift.wrapped = els.editGiftWrapped.checked;
+    gift.bought = gift.wrapped ? true : els.editGiftBought.checked;
+
+    closeModals();
+    window.AppDB.saveItem(updated);
   });
-});
 
-// Settings & Backup Sheet Events
-els.settingsBtn.addEventListener('click', () => {
-  openSheet(els.settingsSheetBackdrop);
-});
+  els.deleteGiftBtn.addEventListener('click', function () {
+    var personId = els.editGiftPersonId.value;
+    var giftId = els.editGiftId.value;
+    var person = state.people.find(function (p) { return p.id === personId; });
+    if (!person) return;
 
-els.themeButtons.forEach((btn) => {
-  btn.addEventListener('click', () => applyTheme(btn.dataset.theme));
-});
+    var idx = person.gifts.findIndex(function (g) { return g.id === giftId; });
+    if (idx === -1) return;
+    var gift = person.gifts[idx];
 
-els.exportBtn.addEventListener('click', () => {
-  const json = storage.exportJson(data);
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const today = new Date().toISOString().slice(0, 10);
-  a.href = url;
-  a.download = `gift-tracker-backup-${today}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-  showToast('Backup exported');
-});
-
-els.importBtn.addEventListener('click', () => {
-  els.importFileInput.value = '';
-  els.importFileInput.click();
-});
-
-els.importFileInput.addEventListener('change', async () => {
-  const file = els.importFileInput.files?.[0];
-  if (!file) return;
-  try {
-    const text = await file.text();
-    const imported = storage.parseImportedJson(text);
-    const previous = structuredClone(data);
-    data = imported;
-    expandedIds = new Set(data.people.slice(0, 2).map((p) => p.id));
-    savePrefsExpanded();
-    closeAllSheets();
-    await persistAndRender();
-    showToast(`Imported ${data.people.length} people`, async () => {
-      data = previous;
-      await persistAndRender();
+    confirmDelete({
+      title: 'Delete gift?',
+      message: 'Are you sure you want to delete "' + gift.name + '" from ' + person.name + '’s list?',
+      confirmLabel: 'Delete',
+    }).then(function (confirmed) {
+      if (!confirmed) return;
+      var updated = JSON.parse(JSON.stringify(person));
+      var removed = updated.gifts.splice(idx, 1)[0];
+      closeModals();
+      window.AppDB.saveItem(updated).then(function () {
+        showToast('Deleted "' + removed.name + '"', function () {
+          var current = state.people.find(function (p) { return p.id === personId; });
+          if (!current) return;
+          var restored = JSON.parse(JSON.stringify(current));
+          restored.gifts.splice(Math.min(idx, restored.gifts.length), 0, removed);
+          window.AppDB.saveItem(restored);
+        });
+      });
     });
-  } catch (err) {
-    showToast(err?.message || 'Could not import file');
-  }
-});
-
-els.clearAllBtn.addEventListener('click', async () => {
-  if (data.people.length === 0) {
-    closeAllSheets();
-    return;
-  }
-
-  const totalPeople = data.people.length;
-  const totalGifts = data.people.reduce((sum, p) => sum + p.gifts.length, 0);
-  const confirmed = await confirmDelete({
-    title: 'Clear entire list?',
-    message: `This will remove ${totalPeople} ${totalPeople === 1 ? 'person' : 'people'} and ${totalGifts} ${totalGifts === 1 ? 'gift' : 'gifts'} from this device.`,
-    confirmLabel: 'Clear all',
   });
-  if (!confirmed) return;
 
-  const previous = structuredClone(data);
-  data.people = [];
-  expandedIds.clear();
-  activeFilter = 'all';
-  savePrefsExpanded();
-  closeAllSheets();
-  await persistAndRender();
-  showToast('Cleared all gifts', async () => {
-    data = previous;
-    await persistAndRender();
+  // Person Modal Events
+  els.editPersonForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var personId = els.editPersonId.value;
+    var person = state.people.find(function (p) { return p.id === personId; });
+    if (!person) return;
+
+    var name = els.editPersonName.value.trim();
+    if (!name) return;
+
+    var updated = JSON.parse(JSON.stringify(person));
+    updated.name = name;
+    updated.budget = window.AppDB.sanitizeNumber(els.editPersonBudget.value);
+
+    closeModals();
+    window.AppDB.saveItem(updated);
   });
-});
 
-// Confirm Delete Dialog Events
-els.confirmCancelBtn.addEventListener('click', () => closeConfirm(false));
-els.confirmOkBtn.addEventListener('click', () => closeConfirm(true));
-els.confirmBackdrop.addEventListener('click', (e) => {
-  if (e.target === els.confirmBackdrop) closeConfirm(false);
-});
+  els.deletePersonBtn.addEventListener('click', function () {
+    var personId = els.editPersonId.value;
+    var person = state.people.find(function (p) { return p.id === personId; });
+    if (!person) return;
 
-// Close sheets via backdrop, X button, or Escape
-document.querySelectorAll('[data-close-sheet]').forEach((btn) => {
-  btn.addEventListener('click', closeAllSheets);
-});
+    var count = person.gifts.length;
+    var note = count > 0 ? ' and ' + (count === 1 ? 'their 1 gift' : 'all ' + count + ' of their gifts') : '';
 
-[els.giftSheetBackdrop, els.personSheetBackdrop, els.settingsSheetBackdrop].forEach((backdrop) => {
-  backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop) closeAllSheets();
+    confirmDelete({
+      title: 'Remove ' + person.name + '?',
+      message: 'Are you sure you want to remove ' + person.name + note + '?',
+      confirmLabel: 'Remove',
+    }).then(function (confirmed) {
+      if (!confirmed) return;
+      var snapshot = JSON.parse(JSON.stringify(person));
+      state.expandedIds.delete(personId);
+      saveExpandedIds();
+      closeModals();
+      window.AppDB.deleteItem(personId).then(function () {
+        showToast('Removed ' + snapshot.name, function () {
+          state.expandedIds.add(snapshot.id);
+          saveExpandedIds();
+          window.AppDB.saveItem(snapshot);
+        });
+      });
+    });
   });
-});
 
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  if (!els.confirmBackdrop.hidden) {
-    closeConfirm(false);
-    return;
+  // Modal & Popover Dismissals
+  document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
+    btn.addEventListener('click', closeModals);
+  });
+
+  [els.giftModalBackdrop, els.personModalBackdrop].forEach(function (backdrop) {
+    backdrop.addEventListener('click', function (e) {
+      if (e.target === backdrop) closeModals();
+    });
+  });
+
+  els.confirmCancelBtn.addEventListener('click', function () { closeConfirm(false); });
+  els.confirmOkBtn.addEventListener('click', function () { closeConfirm(true); });
+  els.confirmBackdrop.addEventListener('click', function (e) {
+    if (e.target === els.confirmBackdrop) closeConfirm(false);
+  });
+
+  els.toastUndoBtn.addEventListener('click', function () {
+    var fn = undoHandler;
+    undoHandler = null;
+    clearTimeout(toastTimer);
+    els.toast.hidden = true;
+    if (fn) fn();
+  });
+
+  // Aa Popover Events (pointerdown outside for iOS reliability)
+  els.aaBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    setAaOpen(els.aaPopover.hidden);
+  });
+
+  els.aaPopover.addEventListener('click', function (e) {
+    var themeBtn = e.target.closest('[data-set-theme]');
+    var sizeBtn = e.target.closest('[data-set-size]');
+    var spacingBtn = e.target.closest('[data-set-spacing]');
+    if (themeBtn) state.display.theme = themeBtn.getAttribute('data-set-theme');
+    else if (sizeBtn) state.display.size = sizeBtn.getAttribute('data-set-size');
+    else if (spacingBtn) state.display.spacing = spacingBtn.getAttribute('data-set-spacing');
+    else return;
+    saveDisplayPrefs();
+    applyDisplayPrefs();
+  });
+
+  document.addEventListener('pointerdown', function (e) {
+    if (!els.aaPopover.hidden && !els.aaPopover.contains(e.target) && e.target !== els.aaBtn) {
+      setAaOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!els.confirmBackdrop.hidden) {
+      closeConfirm(false);
+      return;
+    }
+    if (!els.aaPopover.hidden) {
+      setAaOpen(false);
+      return;
+    }
+    closeModals();
+  });
+
+  /* ------------------------------------------------------------------------
+     PWA Install, Live Jekyll Version Stamp & Check for Update Button
+     ------------------------------------------------------------------------ */
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    state.deferredInstall = e;
+    els.installBtn.hidden = false;
+  });
+
+  els.installBtn.addEventListener('click', function () {
+    if (!state.deferredInstall) return;
+    state.deferredInstall.prompt();
+    state.deferredInstall.userChoice.then(function () {
+      state.deferredInstall = null;
+      els.installBtn.hidden = true;
+    });
+  });
+
+  window.addEventListener('appinstalled', function () {
+    els.installBtn.hidden = true;
+    showToast('App installed');
+  });
+
+  function renderFooterStamp() {
+    var info = state.buildInfo;
+    var parts = ['<span>' + escapeHtml(info.version || APP_VERSION) + '</span>'];
+    var formattedDate = formatDeployDate(info.deployedAt);
+    if (formattedDate) {
+      parts.push('<span aria-hidden="true">·</span>');
+      parts.push('<span>' + escapeHtml(formattedDate) + '</span>');
+    }
+    if (info.sha) {
+      parts.push('<span aria-hidden="true">·</span>');
+      if (info.repoUrl && info.fullSha) {
+        parts.push(
+          '<a class="footer-commit-link" href="' + escapeHtml(info.repoUrl + '/commit/' + info.fullSha) + '" target="_blank" rel="noopener noreferrer">' +
+          escapeHtml(info.sha) + '</a>'
+        );
+      } else {
+        parts.push('<code class="footer-commit-link">' + escapeHtml(info.sha) + '</code>');
+      }
+    }
+    els.footerStamp.innerHTML = parts.join('');
   }
-  closeAllSheets();
-});
 
-// Toast Undo
-els.toastUndoBtn.addEventListener('click', async () => {
-  const fn = undoHandler;
-  undoHandler = null;
-  clearTimeout(toastTimer);
-  els.toast.hidden = true;
-  if (fn) await fn();
-});
-
-// PWA Install Prompt
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  els.installBtn.hidden = false;
-});
-
-els.installBtn.addEventListener('click', async () => {
-  if (!deferredInstallPrompt) return;
-  deferredInstallPrompt.prompt();
-  await deferredInstallPrompt.userChoice;
-  deferredInstallPrompt = null;
-  els.installBtn.hidden = true;
-});
-
-window.addEventListener('appinstalled', () => {
-  els.installBtn.hidden = true;
-  showToast('App installed!');
-});
-
-// Footer Version & Update Button
-function renderBuildInfo() {
-  els.versionLabel.textContent = `v${BUILD_INFO.version}`;
-  els.dateLabel.textContent = BUILD_INFO.date;
-  els.commitLabel.textContent = BUILD_INFO.commit.slice(0, 7);
-}
-
-function markUpdateReady(message = 'Update available — tap to reload') {
-  updateReady = true;
-  els.updateBtn.classList.add('is-ready');
-  els.updateBtnText.textContent = 'Update & reload';
-  els.updateStatus.textContent = message;
-  els.updateStatus.classList.add('is-good');
-}
-
-els.updateBtn.addEventListener('click', async () => {
-  if (updateReady) {
-    els.updateBtnText.textContent = 'Updating...';
-    await applyAppUpdate();
-    return;
+  function fetchLiveVersionJson() {
+    return fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (res) {
+        if (!res.ok) return null;
+        return res.text();
+      })
+      .then(function (text) {
+        if (!text) return null;
+        // On GitHub Pages, Jekyll strips front matter and outputs clean JSON.
+        // On localhost, raw Jekyll front matter is gracefully ignored.
+        var trimmed = text.trim();
+        if (!trimmed.startsWith('{')) return null;
+        return JSON.parse(trimmed);
+      })
+      .catch(function () {
+        return null;
+      });
   }
 
-  els.updateBtn.classList.add('is-checking');
-  els.updateBtn.disabled = true;
-  els.updateBtnText.textContent = 'Checking...';
-  els.updateStatus.textContent = '';
-  els.updateStatus.classList.remove('is-good');
+  function markUpdateReady(msg) {
+    state.updateReady = true;
+    els.updateBtn.classList.add('is-ready');
+    els.updateBtnText.textContent = 'Update & reload';
+    els.updateStatus.textContent = msg || 'New version ready — tap to reload';
+    els.updateStatus.classList.add('is-good');
+  }
 
-  const result = await checkForAppUpdate();
+  function registerSW() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('./sw.js', { scope: './' })
+      .then(function (reg) {
+        state.swReg = reg;
+        if (reg.waiting) markUpdateReady('New version downloaded — tap to reload');
+        reg.addEventListener('updatefound', function () {
+          var installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', function () {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              markUpdateReady('New version downloaded — tap to reload');
+            }
+          });
+        });
+      })
+      .catch(function (err) {
+        console.warn('SW registration skipped:', err);
+      });
 
-  els.updateBtn.classList.remove('is-checking');
-  els.updateBtn.disabled = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (window.__giftReloading) return;
+      window.__giftReloading = true;
+      window.location.reload();
+    });
+  }
 
-  if (result.status === 'update-available') {
-    markUpdateReady(result.message);
-  } else {
-    els.updateBtnText.textContent = 'Check for update';
-    els.updateStatus.textContent = result.message;
-    if (result.status === 'up-to-date') {
-      els.updateStatus.classList.add('is-good');
+  function applyUpdate() {
+    if (state.swReg && state.swReg.waiting) {
+      state.swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      setTimeout(function () {
+        if (!window.__giftReloading) {
+          window.__giftReloading = true;
+          window.location.reload();
+        }
+      }, 1500);
+      return;
+    }
+    if ('caches' in window) {
+      caches.keys().then(function (keys) {
+        return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+      }).finally(function () {
+        window.location.reload();
+      });
+    } else {
+      window.location.reload();
     }
   }
-});
 
-// Boot
-async function init() {
-  applyTheme(prefs.theme);
-  renderBuildInfo();
-  data = await storage.loadData();
-  render();
+  els.updateBtn.addEventListener('click', function () {
+    if (state.updateReady) {
+      els.updateBtnText.textContent = 'Updating…';
+      applyUpdate();
+      return;
+    }
+    if (!navigator.onLine) {
+      els.updateStatus.textContent = 'Offline — connect to check';
+      els.updateStatus.classList.remove('is-good');
+      return;
+    }
 
-  registerServiceWorker(() => {
-    markUpdateReady('New version downloaded — tap to reload');
+    els.updateBtn.classList.add('is-checking');
+    els.updateBtn.disabled = true;
+    els.updateBtnText.textContent = 'Checking…';
+    els.updateStatus.textContent = '';
+    els.updateStatus.classList.remove('is-good');
+
+    var swCheck = state.swReg
+      ? state.swReg.update().then(function () { return Boolean(state.swReg.waiting); }).catch(function () { return false; })
+      : Promise.resolve(false);
+
+    Promise.all([swCheck, fetchLiveVersionJson()]).then(function (results) {
+      var swWaiting = results[0];
+      var remote = results[1];
+
+      els.updateBtn.classList.remove('is-checking');
+      els.updateBtn.disabled = false;
+
+      var remoteChanged = Boolean(
+        remote && (
+          (remote.version && remote.version !== APP_VERSION) ||
+          (remote.sha && state.buildInfo.sha && remote.sha !== state.buildInfo.sha)
+        )
+      );
+
+      if (swWaiting || remoteChanged) {
+        var label = remote && remote.sha ? ' (' + remote.version + ' · ' + remote.sha + ')' : '';
+        markUpdateReady('Update available' + label + ' — tap to reload');
+      } else {
+        if (remote) {
+          state.buildInfo = Object.assign({}, state.buildInfo, remote);
+          renderFooterStamp();
+        }
+        els.updateBtnText.textContent = 'Check for update';
+        els.updateStatus.textContent = 'You’re on the latest version';
+        els.updateStatus.classList.add('is-good');
+      }
+    });
   });
-}
 
-init();
+  /* ------------------------------------------------------------------------
+     Boot
+     ------------------------------------------------------------------------ */
+  function init() {
+    applyDisplayPrefs();
+    renderFooterStamp();
+
+    // Fetch live Jekyll version.json stamp on startup
+    fetchLiveVersionJson().then(function (info) {
+      if (!info) return;
+      state.buildInfo = Object.assign({}, state.buildInfo, info);
+      renderFooterStamp();
+      if (info.version && info.version !== APP_VERSION) {
+        markUpdateReady('New version (' + info.version + ') live — tap to reload');
+      }
+    });
+
+    registerSW();
+
+    window.addEventListener('hashchange', function () {
+      navigateToRoute(parseRouteFromHash(), true);
+    });
+
+    window.AppDB.init().then(function () {
+      els.modeBadge.textContent = window.AppDB.mode === 'firebase' ? 'Cloud' : 'Local';
+
+      window.AppDB.subscribeSettings(function (settings) {
+        state.settings = settings;
+      });
+
+      window.AppDB.subscribeItems(function (items) {
+        state.people = items;
+        renderCurrentRoute();
+      });
+
+      navigateToRoute(parseRouteFromHash(), false);
+    });
+  }
+
+  init();
+})();

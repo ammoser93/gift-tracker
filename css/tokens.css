@@ -1,0 +1,115 @@
+/* ==========================================================================
+   Kindle E-Reader Design Tokens — Paper / Sepia / Night + Aa Scaling
+   ========================================================================== */
+
+:root,
+html[data-theme="paper"] {
+  --bg-page: #F6F2E9;
+  --bg-page-translucent: rgba(246, 242, 233, 0.93);
+  --bg-surface: #FDFBF7;
+  --bg-subtle: #ECE6D9;
+
+  --ink-primary: #1F1D1A;
+  --ink-secondary: #5C554B;
+  --ink-muted: #8A8175;
+
+  --rule: #D9D1C3;
+  --rule-strong: #BFB5A4;
+
+  /* Calm matte evergreen accent (customized for Gift Tracker) */
+  --accent: #2F5D46;
+  --accent-hover: #244836;
+  --accent-soft: #E5EFE9;
+
+  --status-ok: #46664C;
+  --status-ok-bg: #E7EFE8;
+  --status-low: #9A6B26;
+  --status-low-bg: #F5EBD8;
+  --status-out: #9E3E33;
+  --status-out-bg: #F4E2DF;
+
+  --font-serif: "Literata", Georgia, "Iowan Old Style", Cambria, serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --container-reading: 820px;
+  --container-wide: 980px;
+  --topbar-height: 60px;
+  --bottombar-height: 62px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  --shadow-popover: 0 8px 24px rgba(31, 29, 26, 0.12);
+  --backdrop-scrim: rgba(25, 24, 22, 0.48);
+
+  --root-size: 16.5px;
+  --line-height: 1.66;
+}
+
+html[data-theme="sepia"] {
+  --bg-page: #EFE5D1;
+  --bg-page-translucent: rgba(239, 229, 209, 0.93);
+  --bg-surface: #F7EFE0;
+  --bg-subtle: #E3D5BC;
+
+  --ink-primary: #2B2218;
+  --ink-secondary: #635443;
+  --ink-muted: #8E7C67;
+
+  --rule: #D3C2A6;
+  --rule-strong: #B6A07E;
+
+  --accent: #2C5740;
+  --accent-hover: #214431;
+  --accent-soft: #DFEAD9;
+
+  --status-ok: #3F6044;
+  --status-ok-bg: #DFE9DC;
+  --status-low: #8F601F;
+  --status-low-bg: #EFE0C2;
+  --status-out: #94392E;
+  --status-out-bg: #EDD5D0;
+
+  --shadow-popover: 0 8px 24px rgba(43, 34, 24, 0.15);
+  --backdrop-scrim: rgba(43, 34, 24, 0.5);
+}
+
+html[data-theme="night"] {
+  --bg-page: #191816;
+  --bg-page-translucent: rgba(25, 24, 22, 0.93);
+  --bg-surface: #22201D;
+  --bg-subtle: #2C2925;
+
+  --ink-primary: #E6E0D5;
+  --ink-secondary: #A79E90;
+  --ink-muted: #766F64;
+
+  --rule: #36322C;
+  --rule-strong: #524B42;
+
+  --accent: #6DA98A;
+  --accent-hover: #7FBC9C;
+  --accent-soft: #223029;
+
+  --status-ok: #7FB389;
+  --status-ok-bg: #223025;
+  --status-low: #D8A95A;
+  --status-low-bg: #332A1C;
+  --status-out: #DF7B70;
+  --status-out-bg: #362220;
+
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --backdrop-scrim: rgba(0, 0, 0, 0.65);
+}
+
+/* Live Aa Text Size presets */
+html[data-size="compact"] { --root-size: 14.5px; }
+html[data-size="standard"] { --root-size: 16.5px; }
+html[data-size="large"] { --root-size: 19.5px; }
+
+/* Live Aa Line Spacing presets */
+html[data-spacing="compact"] { --line-height: 1.48; }
+html[data-spacing="standard"] { --line-height: 1.66; }
+html[data-spacing="relaxed"] { --line-height: 1.88; }

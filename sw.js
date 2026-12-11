@@ -1,30 +1,32 @@
 /**
- * Service Worker for Christmas Gift Tracker PWA.
- * Optimized for direct GitHub Pages deployment from the main branch:
- * - Network-first for HTML/CSS/JS/manifest so updates land immediately online
- * - Full offline fallback from cache when offline
- * - Always network-only (no-store) for version.json update checks
+ * Network-first Service Worker for Christmas Gift List PWA.
+ * Bump CACHE_NAME (and matching version in version.json + js/app.js)
+ * whenever any APP_SHELL file is modified.
  */
-const CACHE_VERSION = 'v1.0.1-a431a8a';
-const CACHE_NAME = `gift-tracker-${CACHE_VERSION}`;
+const CACHE_NAME = 'gift-tracker-v2';
 
-const APP_ASSETS = [
+const APP_SHELL = [
   './',
   './index.html',
-  './styles.css',
   './manifest.webmanifest',
+  './README.md',
+  './css/tokens.css',
+  './css/styles.css',
+  './js/firebase-config.js',
+  './js/sample-data.js',
+  './js/db.js',
+  './js/guide.js',
+  './js/admin.js',
   './js/app.js',
-  './js/storage.js',
-  './js/version.js',
-  './icons/icon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/apple-touch-icon.png',
+  './assets/icons/icon.svg',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
   );
 });
 
@@ -49,10 +51,6 @@ self.addEventListener('message', (event) => {
   }
 });
 
-function isIconAsset(pathname) {
-  return pathname.includes('/icons/') || pathname.endsWith('.png') || pathname.endsWith('.svg');
-}
-
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -60,7 +58,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Always fetch version.json directly from the network for update checks
+  // Always bypass cache for live Jekyll deploy stamp
   if (url.pathname.endsWith('/version.json')) {
     event.respondWith(
       fetch(request, { cache: 'no-store' }).catch(() => caches.match(request))
@@ -68,31 +66,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Icons: cache-first
-  if (isIconAsset(url.pathname)) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        });
-      })
-    );
-    return;
-  }
-
-  // Navigation & app code (HTML/CSS/JS/manifest): network-first with offline fallback
+  // Network-first with offline cache fallback for all same-origin assets
   event.respondWith(
     fetch(request, { cache: 'no-cache' })
       .then((response) => {
-        if (response.ok) {
+        if (response && response.ok) {
           const copy = response.clone();
-          const cacheKey = request.mode === 'navigate' ? './index.html' : request;
-          caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy));
+          const key = request.mode === 'navigate' ? './index.html' : request;
+          caches.open(CACHE_NAME).then((cache) => cache.put(key, copy));
         }
         return response;
       })

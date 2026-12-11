@@ -1,176 +1,143 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="paper" data-size="standard" data-spacing="standard">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#1B5E42" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#121815" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Simple mobile-first Christmas present tracker for your family.">
+  <meta name="theme-color" content="#F6F2E9">
+  <meta name="description" content="Calm, mobile-first Christmas present tracker for your family.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Gift List">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="./styles.css">
-  <title>Christmas Gift Tracker</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg">
+  <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Literata:opsz,wght@7..72,500;7..72,600&display=swap">
+  <link rel="stylesheet" href="./css/tokens.css">
+  <link rel="stylesheet" href="./css/styles.css">
+  <title>Christmas Gift List</title>
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Header -->
-    <header class="top-bar">
-      <div class="brand">
-        <span class="brand-icon" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="8" width="18" height="4" rx="1"/>
-            <path d="M12 8v13"/>
-            <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/>
-            <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>
-          </svg>
-        </span>
-        <div>
-          <h1 class="brand-title">Christmas Gifts</h1>
-        </div>
+  <!-- Slim Top Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand-link" href="#list" aria-label="Christmas Gift List Home">
+        <svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true">
+          <rect x="2" y="2" width="40" height="40" rx="9" fill="var(--bg-surface)" stroke="var(--rule-strong)" stroke-width="2"/>
+          <path d="M29 2h4a9 9 0 0 1 9 9v4L29 2Z" fill="var(--accent)"/>
+          <text x="21" y="30" text-anchor="middle" font-family="Literata, Georgia, serif" font-size="24" font-weight="600" fill="var(--ink-primary)">G</text>
+        </svg>
+        <span class="brand-title">Gift List</span>
+      </a>
+
+      <nav class="desktop-nav" aria-label="Primary navigation">
+        <a class="nav-link is-active" href="#list" data-route-link="list">Gifts</a>
+        <a class="nav-link" href="#totals" data-route-link="totals">Totals</a>
+        <a class="nav-link" href="#settings" data-route-link="settings">Backup</a>
+        <a class="nav-link" href="#guide" data-route-link="guide">Guide</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="installBtn" class="install-btn" type="button" hidden>Install</button>
+        <span id="modeBadge" class="mode-badge" title="Storage mode">Local</span>
+        <button id="aaBtn" class="aa-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="aaPopover" title="Display settings">Aa</button>
       </div>
-      <div class="top-actions">
-        <button id="installBtn" class="icon-btn install-pill" type="button" hidden aria-label="Install app">
-          Install
-        </button>
-        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings and backup" title="Settings &amp; Backup">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-          </svg>
-        </button>
+    </div>
+  </header>
+
+  <!-- Aa Display Settings Popover (Paper / Sepia / Night + Size + Spacing) -->
+  <div id="aaPopover" class="aa-popover" role="dialog" aria-label="Display settings" hidden>
+    <div class="aa-section">
+      <span class="aa-label">Theme</span>
+      <div class="aa-group" role="group" aria-label="Color theme">
+        <button type="button" class="aa-choice" data-set-theme="paper">Paper</button>
+        <button type="button" class="aa-choice" data-set-theme="sepia">Sepia</button>
+        <button type="button" class="aa-choice" data-set-theme="night">Night</button>
       </div>
-    </header>
-
-    <main class="main-content">
-      <!-- Grand Total Summary Card -->
-      <section class="summary-card" aria-label="Spending and progress summary">
-        <div class="summary-top">
-          <div>
-            <div class="summary-label">Total Planned</div>
-            <div id="grandTotal" class="summary-amount">$0.00</div>
-          </div>
-          <div class="summary-breakdown">
-            <div class="breakdown-row">
-              <span class="dot dot-bought"></span>
-              <span>Spent:</span>
-              <strong id="spentTotal">$0.00</strong>
-            </div>
-            <div class="breakdown-row">
-              <span class="dot dot-idea"></span>
-              <span>Left:</span>
-              <strong id="remainingTotal">$0.00</strong>
-            </div>
-          </div>
-        </div>
-        <div class="summary-progress-wrap" aria-hidden="true">
-          <div class="summary-progress-track">
-            <div id="boughtBar" class="summary-progress-bought"></div>
-            <div id="wrappedBar" class="summary-progress-wrapped"></div>
-          </div>
-        </div>
-        <div id="summaryStats" class="summary-stats">
-          0 people · 0 gifts
-        </div>
-      </section>
-
-      <!-- Quick Add Person -->
-      <form id="addPersonForm" class="quick-add-person" autocomplete="off">
-        <input
-          id="personNameInput"
-          class="input-main"
-          type="text"
-          placeholder="Add person (e.g. Mom, Dad)..."
-          maxlength="40"
-          aria-label="Person name"
-          required
-        >
-        <input
-          id="personBudgetInput"
-          class="input-budget"
-          type="number"
-          inputmode="decimal"
-          step="0.01"
-          min="0"
-          placeholder="$ Budget"
-          aria-label="Optional budget in dollars"
-        >
-        <button class="btn-primary" type="submit">Add</button>
-      </form>
-
-      <!-- Filter Chips + Expand/Collapse Control -->
-      <div id="controlsRow" class="controls-row" hidden>
-        <div class="filter-pills" role="tablist" aria-label="Filter gifts">
-          <button class="filter-pill is-active" type="button" data-filter="all" role="tab" aria-selected="true">
-            All <span class="pill-count" data-count="all">0</span>
-          </button>
-          <button class="filter-pill" type="button" data-filter="to-buy" role="tab" aria-selected="false">
-            To Buy <span class="pill-count" data-count="to-buy">0</span>
-          </button>
-          <button class="filter-pill" type="button" data-filter="to-wrap" role="tab" aria-selected="false">
-            To Wrap <span class="pill-count" data-count="to-wrap">0</span>
-          </button>
-          <button class="filter-pill" type="button" data-filter="done" role="tab" aria-selected="false">
-            Wrapped <span class="pill-count" data-count="done">0</span>
-          </button>
-        </div>
-        <button id="toggleAllBtn" class="text-btn" type="button">Expand all</button>
+    </div>
+    <div class="aa-section">
+      <span class="aa-label">Text Size</span>
+      <div class="aa-group" role="group" aria-label="Text size">
+        <button type="button" class="aa-choice" data-set-size="compact">Compact</button>
+        <button type="button" class="aa-choice" data-set-size="standard">Standard</button>
+        <button type="button" class="aa-choice" data-set-size="large">Large</button>
       </div>
-
-      <!-- Family Members List -->
-      <section id="peopleList" class="people-list" aria-label="Family members and gifts"></section>
-
-      <!-- Empty State -->
-      <section id="emptyState" class="empty-state" hidden>
-        <div class="empty-icon" aria-hidden="true">🎄</div>
-        <h2>Your list is ready</h2>
-        <p>Add someone above to start jotting down gift ideas, prices, and what’s bought or wrapped.</p>
-        <button id="loadSampleBtn" class="btn-ghost" type="button">Load sample family to try it out</button>
-      </section>
-
-      <!-- Filter Empty State -->
-      <section id="filterEmptyState" class="empty-state empty-state-compact" hidden>
-        <p id="filterEmptyText">Nothing matches this filter.</p>
-        <button id="resetFilterBtn" class="btn-ghost" type="button">Show all</button>
-      </section>
-    </main>
-
-    <!-- Footer with Version, Date, Git Commit & Update Button -->
-    <footer class="app-footer">
-      <div class="footer-meta">
-        <span id="versionLabel">v1.0.1</span>
-        <span class="meta-sep" aria-hidden="true">·</span>
-        <span id="dateLabel">2026-12-11</span>
-        <span class="meta-sep" aria-hidden="true">·</span>
-        <code id="commitLabel" class="commit-badge">a431a8a</code>
+    </div>
+    <div class="aa-section">
+      <span class="aa-label">Line Spacing</span>
+      <div class="aa-group" role="group" aria-label="Line spacing">
+        <button type="button" class="aa-choice" data-set-spacing="compact">Tight</button>
+        <button type="button" class="aa-choice" data-set-spacing="standard">Normal</button>
+        <button type="button" class="aa-choice" data-set-spacing="relaxed">Relaxed</button>
       </div>
-      <div class="footer-update-row">
-        <button id="updateBtn" class="btn-update" type="button">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
-            <path d="M3 3v5h5"/>
-            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
-            <path d="M16 16h5v5"/>
-          </svg>
-          <span id="updateBtnText">Check for update</span>
-        </button>
-        <span id="updateStatus" class="update-status" role="status" aria-live="polite"></span>
-      </div>
-    </footer>
+    </div>
   </div>
 
-  <!-- Bottom Sheet: Edit Gift -->
-  <div id="giftSheetBackdrop" class="sheet-backdrop" hidden>
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="giftSheetTitle">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <div class="sheet-header">
-        <h2 id="giftSheetTitle">Edit Gift</h2>
-        <button class="icon-btn sheet-close" type="button" data-close-sheet="gift" aria-label="Close">✕</button>
+  <!-- Active View Container -->
+  <main id="viewRoot" class="main-container"></main>
+
+  <!-- Quiet Footer with Live Deploy Stamp & Check for Update Button -->
+  <footer class="site-footer">
+    <div id="footerStamp" class="footer-stamp-row">v2</div>
+    <div class="footer-update-row">
+      <button id="updateBtn" class="update-btn" type="button">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+          <path d="M16 16h5v5"/>
+        </svg>
+        <span id="updateBtnText">Check for update</span>
+      </button>
+      <span id="updateStatus" class="update-status" role="status" aria-live="polite"></span>
+    </div>
+  </footer>
+
+  <!-- Mobile Bottom Navigation Bar (<= 760px) -->
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <a class="mobile-nav-link is-active" href="#list" data-route-link="list">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="8" width="18" height="4" rx="1"/>
+        <path d="M12 8v13"/>
+        <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/>
+        <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>
+      </svg>
+      <span>Gifts</span>
+    </a>
+    <a class="mobile-nav-link" href="#totals" data-route-link="totals">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="12" y1="1" x2="12" y2="23"/>
+        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+      </svg>
+      <span>Totals</span>
+    </a>
+    <a class="mobile-nav-link" href="#settings" data-route-link="settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      <span>Backup</span>
+    </a>
+    <a class="mobile-nav-link" href="#guide" data-route-link="guide">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+      </svg>
+      <span>Guide</span>
+    </a>
+  </nav>
+
+  <!-- Modal: Edit Gift (Bottom sheet on phones) -->
+  <div id="giftModalBackdrop" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="giftModalTitle">
+      <div class="modal-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <h2 id="giftModalTitle">Edit Gift</h2>
+        <button class="icon-action-btn" type="button" data-close-modal="1" aria-label="Close">✕</button>
       </div>
-      <form id="editGiftForm" class="sheet-form">
+      <form id="editGiftForm" class="modal-form">
         <input type="hidden" id="editGiftPersonId">
         <input type="hidden" id="editGiftId">
 
@@ -186,7 +153,7 @@
           </label>
           <label class="field">
             <span class="field-label">Store or Link</span>
-            <input id="editGiftStore" type="text" maxlength="200" placeholder="Amazon, Target, or URL">
+            <input id="editGiftStore" type="text" maxlength="200" placeholder="Store or URL">
           </label>
         </div>
 
@@ -195,34 +162,34 @@
           <input id="editGiftNote" type="text" maxlength="200" placeholder="Optional note">
         </label>
 
-        <div class="sheet-toggles">
-          <label class="toggle-chip">
+        <div class="check-row">
+          <label class="check-pill">
             <input id="editGiftBought" type="checkbox">
             <span>Bought</span>
           </label>
-          <label class="toggle-chip">
+          <label class="check-pill">
             <input id="editGiftWrapped" type="checkbox">
             <span>Wrapped</span>
           </label>
         </div>
 
-        <div class="sheet-actions">
-          <button id="deleteGiftBtn" class="btn-danger-ghost" type="button">Delete</button>
-          <button class="btn-primary" type="submit">Save</button>
+        <div class="modal-actions">
+          <button id="deleteGiftBtn" class="btn btn-danger-soft" type="button">Delete</button>
+          <button class="btn btn-primary" type="submit">Save</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Bottom Sheet: Edit Person -->
-  <div id="personSheetBackdrop" class="sheet-backdrop" hidden>
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="personSheetTitle">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <div class="sheet-header">
-        <h2 id="personSheetTitle">Edit Person</h2>
-        <button class="icon-btn sheet-close" type="button" data-close-sheet="person" aria-label="Close">✕</button>
+  <!-- Modal: Edit Person (Bottom sheet on phones) -->
+  <div id="personModalBackdrop" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="personModalTitle">
+      <div class="modal-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <h2 id="personModalTitle">Edit Person</h2>
+        <button class="icon-action-btn" type="button" data-close-modal="1" aria-label="Close">✕</button>
       </div>
-      <form id="editPersonForm" class="sheet-form">
+      <form id="editPersonForm" class="modal-form">
         <input type="hidden" id="editPersonId">
 
         <label class="field">
@@ -235,58 +202,22 @@
           <input id="editPersonBudget" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Leave blank for no limit">
         </label>
 
-        <div class="sheet-actions">
-          <button id="deletePersonBtn" class="btn-danger-ghost" type="button">Remove person</button>
-          <button class="btn-primary" type="submit">Save</button>
+        <div class="modal-actions">
+          <button id="deletePersonBtn" class="btn btn-danger-soft" type="button">Remove person</button>
+          <button class="btn btn-primary" type="submit">Save</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Bottom Sheet: Settings & Backup -->
-  <div id="settingsSheetBackdrop" class="sheet-backdrop" hidden>
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsSheetTitle">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <div class="sheet-header">
-        <h2 id="settingsSheetTitle">Settings &amp; Backup</h2>
-        <button class="icon-btn sheet-close" type="button" data-close-sheet="settings" aria-label="Close">✕</button>
-      </div>
-      <div class="sheet-form">
-        <div class="setting-block">
-          <span class="field-label">Appearance</span>
-          <div class="segmented" role="group" aria-label="Theme">
-            <button type="button" class="seg-btn" data-theme="auto">Auto</button>
-            <button type="button" class="seg-btn" data-theme="light">Light</button>
-            <button type="button" class="seg-btn" data-theme="dark">Dark</button>
-          </div>
-        </div>
-
-        <div class="setting-block">
-          <span class="field-label">Phone Storage Backup</span>
-          <p class="setting-hint">Your list is saved locally on this device. Export a JSON copy anytime to back it up or move to another device.</p>
-          <div class="backup-actions">
-            <button id="exportBtn" class="btn-secondary" type="button">Export JSON</button>
-            <button id="importBtn" class="btn-secondary" type="button">Import JSON</button>
-            <input id="importFileInput" type="file" accept="application/json,.json" hidden>
-          </div>
-        </div>
-
-        <div class="setting-block setting-danger">
-          <span class="field-label">Start Fresh</span>
-          <button id="clearAllBtn" class="btn-danger-ghost" type="button">Clear all people &amp; gifts</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Confirm Delete Modal -->
+  <!-- Confirm Delete Dialog -->
   <div id="confirmBackdrop" class="confirm-backdrop" hidden>
     <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
       <h2 id="confirmTitle" class="confirm-title">Delete item?</h2>
       <p id="confirmMessage" class="confirm-message"></p>
       <div class="confirm-actions">
-        <button id="confirmCancelBtn" class="btn-secondary" type="button">Cancel</button>
-        <button id="confirmOkBtn" class="btn-danger" type="button">Delete</button>
+        <button id="confirmCancelBtn" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="confirmOkBtn" class="btn btn-danger" type="button">Delete</button>
       </div>
     </div>
   </div>
@@ -297,6 +228,12 @@
     <button id="toastUndoBtn" class="toast-undo" type="button" hidden>Undo</button>
   </div>
 
-  <script type="module" src="./js/app.js"></script>
+  <!-- Classic IIFE scripts (zero build step) -->
+  <script src="./js/firebase-config.js"></script>
+  <script src="./js/sample-data.js"></script>
+  <script src="./js/db.js"></script>
+  <script src="./js/guide.js"></script>
+  <script src="./js/admin.js"></script>
+  <script src="./js/app.js"></script>
 </body>
 </html>
