@@ -376,6 +376,23 @@ button {
   min-height: 42px;
 }
 
+.btn-danger {
+  background: var(--accent-red);
+  color: #ffffff;
+  border: none;
+  border-radius: 11px;
+  padding: 10px 14px;
+  font-weight: 600;
+  font-size: 0.92rem;
+  min-height: 42px;
+  flex: 1;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+}
+
+.btn-danger:active {
+  transform: scale(0.97);
+}
+
 .text-btn {
   background: none;
   border: none;
@@ -1056,6 +1073,58 @@ button {
 .backup-actions {
   display: flex;
   gap: 8px;
+}
+
+/* Confirm Delete Dialog */
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 16, 14, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 150;
+}
+
+.confirm-dialog {
+  width: 100%;
+  max-width: 340px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 20px 18px 18px;
+  box-shadow: var(--shadow-md);
+  animation: fadeScale 0.14s ease-out;
+}
+
+@keyframes fadeScale {
+  from {
+    transform: scale(0.95);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.confirm-title {
+  margin: 0 0 8px;
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.confirm-message {
+  margin: 0 0 18px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 10px;
 }
 
 /* Toast */

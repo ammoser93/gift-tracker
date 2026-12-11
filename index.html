@@ -279,6 +279,18 @@
     </div>
   </div>
 
+  <!-- Confirm Delete Modal -->
+  <div id="confirmBackdrop" class="confirm-backdrop" hidden>
+    <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+      <h2 id="confirmTitle" class="confirm-title">Delete item?</h2>
+      <p id="confirmMessage" class="confirm-message"></p>
+      <div class="confirm-actions">
+        <button id="confirmCancelBtn" class="btn-secondary" type="button">Cancel</button>
+        <button id="confirmOkBtn" class="btn-danger" type="button">Delete</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast / Undo Snackbar -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden>
     <span id="toastText"></span>

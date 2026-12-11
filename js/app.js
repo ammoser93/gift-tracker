@@ -49,6 +49,7 @@ let updateReady = false;
 let deferredInstallPrompt = null;
 let toastTimer = null;
 let undoHandler = null;
+let confirmResolve = null;
 
 // DOM References
 const els = {
@@ -109,6 +110,13 @@ const els = {
   importBtn: document.getElementById('importBtn'),
   importFileInput: document.getElementById('importFileInput'),
   clearAllBtn: document.getElementById('clearAllBtn'),
+
+  // Confirm Delete Dialog
+  confirmBackdrop: document.getElementById('confirmBackdrop'),
+  confirmTitle: document.getElementById('confirmTitle'),
+  confirmMessage: document.getElementById('confirmMessage'),
+  confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+  confirmOkBtn: document.getElementById('confirmOkBtn'),
 
   // Toast
   toast: document.getElementById('toast'),
@@ -457,6 +465,33 @@ function render() {
   }
 }
 
+function closeConfirm(accepted) {
+  els.confirmBackdrop.hidden = true;
+  if (
+    els.giftSheetBackdrop.hidden &&
+    els.personSheetBackdrop.hidden &&
+    els.settingsSheetBackdrop.hidden
+  ) {
+    document.body.style.overflow = '';
+  }
+  const resolve = confirmResolve;
+  confirmResolve = null;
+  resolve?.(accepted);
+}
+
+function confirmDelete({ title, message, confirmLabel = 'Delete' }) {
+  if (confirmResolve) closeConfirm(false);
+  els.confirmTitle.textContent = title;
+  els.confirmMessage.textContent = message;
+  els.confirmOkBtn.textContent = confirmLabel;
+  els.confirmBackdrop.hidden = false;
+  document.body.style.overflow = 'hidden';
+  els.confirmCancelBtn.focus();
+  return new Promise((resolve) => {
+    confirmResolve = resolve;
+  });
+}
+
 // Sheet helpers
 function openSheet(backdropEl) {
   backdropEl.hidden = false;
@@ -687,6 +722,14 @@ els.deleteGiftBtn.addEventListener('click', async () => {
   const idx = person.gifts.findIndex((g) => g.id === giftId);
   if (idx === -1) return;
 
+  const gift = person.gifts[idx];
+  const confirmed = await confirmDelete({
+    title: 'Delete gift?',
+    message: `Are you sure you want to delete "${gift.name}" from ${person.name}’s list?`,
+    confirmLabel: 'Delete',
+  });
+  if (!confirmed) return;
+
   const [removed] = person.gifts.splice(idx, 1);
   closeAllSheets();
   await persistAndRender();
@@ -719,6 +762,19 @@ els.deletePersonBtn.addEventListener('click', async () => {
   const personId = els.editPersonId.value;
   const idx = data.people.findIndex((p) => p.id === personId);
   if (idx === -1) return;
+
+  const person = data.people[idx];
+  const giftCount = person.gifts.length;
+  const giftNote =
+    giftCount > 0
+      ? ` and ${giftCount === 1 ? 'their 1 gift' : `all ${giftCount} of their gifts`}`
+      : '';
+  const confirmed = await confirmDelete({
+    title: `Remove ${person.name}?`,
+    message: `Are you sure you want to remove ${person.name}${giftNote}?`,
+    confirmLabel: 'Remove',
+  });
+  if (!confirmed) return;
 
   const [removed] = data.people.splice(idx, 1);
   expandedIds.delete(personId);
@@ -787,6 +843,16 @@ els.clearAllBtn.addEventListener('click', async () => {
     closeAllSheets();
     return;
   }
+
+  const totalPeople = data.people.length;
+  const totalGifts = data.people.reduce((sum, p) => sum + p.gifts.length, 0);
+  const confirmed = await confirmDelete({
+    title: 'Clear entire list?',
+    message: `This will remove ${totalPeople} ${totalPeople === 1 ? 'person' : 'people'} and ${totalGifts} ${totalGifts === 1 ? 'gift' : 'gifts'} from this device.`,
+    confirmLabel: 'Clear all',
+  });
+  if (!confirmed) return;
+
   const previous = structuredClone(data);
   data.people = [];
   expandedIds.clear();
@@ -798,6 +864,13 @@ els.clearAllBtn.addEventListener('click', async () => {
     data = previous;
     await persistAndRender();
   });
+});
+
+// Confirm Delete Dialog Events
+els.confirmCancelBtn.addEventListener('click', () => closeConfirm(false));
+els.confirmOkBtn.addEventListener('click', () => closeConfirm(true));
+els.confirmBackdrop.addEventListener('click', (e) => {
+  if (e.target === els.confirmBackdrop) closeConfirm(false);
 });
 
 // Close sheets via backdrop, X button, or Escape
@@ -812,7 +885,12 @@ document.querySelectorAll('[data-close-sheet]').forEach((btn) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeAllSheets();
+  if (e.key !== 'Escape') return;
+  if (!els.confirmBackdrop.hidden) {
+    closeConfirm(false);
+    return;
+  }
+  closeAllSheets();
 });
 
 // Toast Undo
