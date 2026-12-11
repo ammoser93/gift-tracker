@@ -3,9 +3,9 @@
  * Update with .\scripts\stamp-version.ps1 before pushing a new release to main.
  */
 export const BUILD_INFO = {
-  version: '1.0.0',
+  version: '1.0.1',
   date: '2026-12-11',
-  commit: '0ea608d',
+  commit: 'a431a8a',
 };
 
 let swRegistration = null;

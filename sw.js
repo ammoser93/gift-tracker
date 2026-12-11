@@ -5,7 +5,7 @@
  * - Full offline fallback from cache when offline
  * - Always network-only (no-store) for version.json update checks
  */
-const CACHE_VERSION = 'v1.0.0-0ea608d';
+const CACHE_VERSION = 'v1.0.1-a431a8a';
 const CACHE_NAME = `gift-tracker-${CACHE_VERSION}`;
 
 const APP_ASSETS = [
