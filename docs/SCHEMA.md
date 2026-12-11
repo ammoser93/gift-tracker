@@ -10,7 +10,8 @@ Each record represents one person on your Christmas gift list (`localStorage` ke
 | `id` | `string` | Unique ID (e.g. `person_a1b2c3d4`) |
 | `name` | `string` | Display name (max 40 chars, required) |
 | `budget` | `number \| null` | Optional target budget in USD (`>= 0`, rounded to 2 decimals) |
-| `gifts` | `Gift[]` | Ordered array of gift ideas for this person |
+| `gifts` | `Gift[]` | Ordered array of gift ideas owned by this person |
+| `giftOrder` | `string[]` | Optional custom display order of `gift.id`s on this person's card (including shared split gifts) |
 | `createdAt` | `number` | Epoch ms timestamp |
 | `updatedAt` | `number` | Epoch ms timestamp |
 

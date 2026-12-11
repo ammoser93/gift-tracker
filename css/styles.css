@@ -645,6 +645,9 @@ html[data-theme="night"] .btn-primary {
   align-items: center;
   gap: 8px;
   padding: 13px 10px 13px 14px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .person-toggle {
@@ -838,6 +841,9 @@ html[data-theme="night"] .add-gift-submit {
   flex: 1;
   min-width: 0;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .gift-title {
@@ -933,6 +939,46 @@ html[data-theme="night"] .add-gift-submit {
   text-align: center;
   font-size: 0.84rem;
   color: var(--ink-muted);
+}
+
+/* --------------------------------------------------------------------------
+   Long-Press Drag-to-Reorder
+   -------------------------------------------------------------------------- */
+body.is-reordering {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: grabbing;
+}
+
+.drag-placeholder {
+  background: var(--accent-soft);
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--radius-md);
+  opacity: 0.85;
+  list-style: none;
+}
+
+.gift-list .drag-placeholder {
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+}
+
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 180;
+  pointer-events: none;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+  opacity: 0.96;
+  transform: scale(1.015);
+  overflow: hidden;
+  list-style: none;
 }
 
 /* --------------------------------------------------------------------------

@@ -317,16 +317,23 @@
    */
   function getEntriesForPerson(personId, people, peopleById) {
     var map = peopleById || buildPeopleById(people);
+    var targetPerson = map[personId];
+    var orderList = targetPerson && Array.isArray(targetPerson.giftOrder) ? targetPerson.giftOrder : [];
+    var orderIndex = {};
+    orderList.forEach(function (gid, i) { orderIndex[gid] = i; });
+    var hasCustomOrder = orderList.length > 0;
+
     var entries = [];
 
     people.forEach(function (owner) {
-      owner.gifts.forEach(function (gift) {
+      owner.gifts.forEach(function (gift, ownedIdx) {
         var participants = getGiftParticipants(owner.id, gift, map);
         var idx = participants.indexOf(personId);
         if (idx === -1) return;
         entries.push({
           ownerId: owner.id,
           gift: gift,
+          ownedIdx: owner.id === personId ? ownedIdx : -1,
           participants: participants,
           sharePrice: getSplitShare(gift.price, idx, participants.length),
           isSplit: participants.length > 1,
@@ -335,6 +342,13 @@
     });
 
     entries.sort(function (a, b) {
+      if (hasCustomOrder) {
+        var aHas = Object.prototype.hasOwnProperty.call(orderIndex, a.gift.id);
+        var bHas = Object.prototype.hasOwnProperty.call(orderIndex, b.gift.id);
+        if (aHas && bHas) return orderIndex[a.gift.id] - orderIndex[b.gift.id];
+        if (!aHas && bHas) return -1;
+        if (aHas && !bHas) return 1;
+      }
       return (b.gift.createdAt || 0) - (a.gift.createdAt || 0);
     });
     return entries;
@@ -476,7 +490,7 @@
 
     if (state.privacyHidden) {
       return (
-        '<li class="gift-item' + (gift.wrapped ? ' is-wrapped' : '') + '">' +
+        '<li class="gift-item' + (gift.wrapped ? ' is-wrapped' : '') + '" data-gift-id="' + escapeHtml(gift.id) + '" data-view-person-id="' + escapeHtml(viewPersonId) + '">' +
           '<div class="gift-main" role="button" tabindex="0" data-action="edit-gift" data-person-id="' + escapeHtml(ownerId) + '" data-gift-id="' + escapeHtml(gift.id) + '">' +
             '<div class="gift-title is-masked">••••••••</div>' +
             (entry.sharePrice !== null ? '<div class="gift-meta"><span class="is-masked">$•••</span></div>' : '') +
@@ -523,7 +537,7 @@
     }
 
     return (
-      '<li class="gift-item' + (gift.wrapped ? ' is-wrapped' : '') + '">' +
+      '<li class="gift-item' + (gift.wrapped ? ' is-wrapped' : '') + '" data-gift-id="' + escapeHtml(gift.id) + '" data-view-person-id="' + escapeHtml(viewPersonId) + '">' +
         '<div class="gift-main" role="button" tabindex="0" data-action="edit-gift" data-person-id="' + escapeHtml(ownerId) + '" data-gift-id="' + escapeHtml(gift.id) + '">' +
           '<div class="gift-title">' + escapeHtml(gift.name) + '</div>' +
           (metaParts.length ? '<div class="gift-meta">' + metaParts.join(' · ') + '</div>' : '') +
@@ -782,16 +796,21 @@
         if (!nameVal) return;
 
         var updated = JSON.parse(JSON.stringify(person));
+        var newGiftId = window.AppDB.generateId('gift');
         updated.gifts.unshift({
-          id: window.AppDB.generateId('gift'),
+          id: newGiftId,
           name: nameVal,
           price: window.AppDB.sanitizeNumber(priceVal),
           bought: false,
           wrapped: false,
           store: '',
           note: '',
+          splitWith: [],
           createdAt: Date.now(),
         });
+        if (Array.isArray(updated.giftOrder) && updated.giftOrder.length > 0) {
+          updated.giftOrder.unshift(newGiftId);
+        }
 
         window.AppDB.saveItem(updated).then(function () {
           renderListView(personId);
@@ -1084,9 +1103,314 @@
   }
 
   /* ------------------------------------------------------------------------
+     Long-Press Drag-to-Reorder (People Cards & Gift Items)
+     ------------------------------------------------------------------------ */
+  var LONG_PRESS_MS = 380;
+  var MOVE_CANCEL_PX = 10;
+  var suppressNextClick = false;
+  var drag = null;
+  var autoScrollRaf = null;
+
+  function cancelPendingLongPress() {
+    if (drag && drag.timer) {
+      clearTimeout(drag.timer);
+      drag.timer = null;
+    }
+    if (drag && !drag.active) {
+      drag = null;
+    }
+  }
+
+  function stopAutoScroll() {
+    if (autoScrollRaf) {
+      cancelAnimationFrame(autoScrollRaf);
+      autoScrollRaf = null;
+    }
+  }
+
+  function updateDragPosition(clientY) {
+    if (!drag || !drag.active) return;
+    drag.lastY = clientY;
+    var top = clientY - drag.offsetY;
+    drag.ghost.style.top = top + 'px';
+
+    var siblings = Array.prototype.slice.call(drag.container.children).filter(function (el) {
+      return el !== drag.placeholder && el !== drag.sourceEl && el.matches(drag.itemSelector);
+    });
+
+    var inserted = false;
+    for (var i = 0; i < siblings.length; i++) {
+      var rect = siblings[i].getBoundingClientRect();
+      var midY = rect.top + rect.height / 2;
+      if (clientY < midY) {
+        drag.container.insertBefore(drag.placeholder, siblings[i]);
+        inserted = true;
+        break;
+      }
+    }
+    if (!inserted) {
+      drag.container.appendChild(drag.placeholder);
+    }
+  }
+
+  function runAutoScroll() {
+    if (!drag || !drag.active) {
+      stopAutoScroll();
+      return;
+    }
+    var edge = 72;
+    var y = drag.lastY;
+    var delta = 0;
+    if (y < edge) {
+      delta = -Math.ceil(((edge - y) / edge) * 10);
+    } else if (y > window.innerHeight - edge) {
+      delta = Math.ceil(((y - (window.innerHeight - edge)) / edge) * 10);
+    }
+    if (delta !== 0) {
+      window.scrollBy(0, delta);
+      updateDragPosition(y);
+    }
+    autoScrollRaf = requestAnimationFrame(runAutoScroll);
+  }
+
+  function startActiveDrag() {
+    if (!drag || drag.active) return;
+
+    if (state.filter !== 'all') {
+      drag = null;
+      showToast('Switch to All to reorder');
+      return;
+    }
+
+    var itemCount = drag.container.querySelectorAll(':scope > ' + drag.itemSelector).length;
+    if (itemCount < 2) {
+      drag = null;
+      return;
+    }
+
+    drag.active = true;
+    suppressNextClick = true;
+
+    if (navigator.vibrate) {
+      try { navigator.vibrate(18); } catch (e) { /* ignore */ }
+    }
+
+    var rect = drag.sourceEl.getBoundingClientRect();
+    var previewEl = drag.type === 'person'
+      ? drag.sourceEl.querySelector('.person-header') || drag.sourceEl
+      : drag.sourceEl;
+    var previewRect = previewEl.getBoundingClientRect();
+
+    // Create floating ghost clone
+    var ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    ghost.style.width = rect.width + 'px';
+    ghost.style.left = rect.left + 'px';
+    ghost.style.top = previewRect.top + 'px';
+    ghost.appendChild(previewEl.cloneNode(true));
+    document.body.appendChild(ghost);
+
+    // Create drop placeholder
+    var placeholder = document.createElement(drag.type === 'gift' ? 'li' : 'div');
+    placeholder.className = 'drag-placeholder';
+    placeholder.style.height = Math.max(48, Math.round(previewRect.height)) + 'px';
+
+    drag.ghost = ghost;
+    drag.placeholder = placeholder;
+    drag.offsetY = drag.startY - previewRect.top;
+
+    drag.container.insertBefore(placeholder, drag.sourceEl);
+    drag.sourceEl.hidden = true;
+    document.body.classList.add('is-reordering');
+
+    updateDragPosition(drag.lastY);
+    runAutoScroll();
+  }
+
+  function finishDrag(commit) {
+    stopAutoScroll();
+    if (!drag) return;
+    if (drag.timer) {
+      clearTimeout(drag.timer);
+      drag.timer = null;
+    }
+
+    if (!drag.active) {
+      drag = null;
+      return;
+    }
+
+    var current = drag;
+    drag = null;
+
+    document.body.classList.remove('is-reordering');
+
+    var orderedIds = [];
+    if (commit) {
+      Array.prototype.forEach.call(current.container.children, function (child) {
+        if (child === current.placeholder) {
+          orderedIds.push(current.dragId);
+        } else if (child !== current.sourceEl && child.matches(current.itemSelector)) {
+          var cid = child.getAttribute(current.idAttr);
+          if (cid) orderedIds.push(cid);
+        }
+      });
+    }
+
+    if (current.ghost && current.ghost.parentNode) {
+      current.ghost.parentNode.removeChild(current.ghost);
+    }
+    if (current.placeholder && current.placeholder.parentNode) {
+      current.placeholder.parentNode.removeChild(current.placeholder);
+    }
+    current.sourceEl.hidden = false;
+
+    setTimeout(function () { suppressNextClick = false; }, 120);
+
+    if (!commit || orderedIds.length < 2) return;
+
+    if (current.type === 'person') {
+      var prevOrder = state.people.map(function (p) { return p.id; }).join(',');
+      if (orderedIds.join(',') === prevOrder) return;
+
+      var byId = buildPeopleById(state.people);
+      var reordered = [];
+      orderedIds.forEach(function (id) {
+        if (byId[id]) reordered.push(JSON.parse(JSON.stringify(byId[id])));
+      });
+      state.people.forEach(function (p) {
+        if (orderedIds.indexOf(p.id) === -1) reordered.push(JSON.parse(JSON.stringify(p)));
+      });
+      window.AppDB.batchImportItems(reordered, { replace: true }).then(function () {
+        showToast('Order updated');
+      });
+    } else if (current.type === 'gift') {
+      var targetPerson = state.people.find(function (p) { return p.id === current.viewPersonId; });
+      if (!targetPerson) return;
+
+      var prevEntries = getEntriesForPerson(targetPerson.id, state.people);
+      var prevGiftOrder = prevEntries.map(function (e) { return e.gift.id; }).join(',');
+      if (orderedIds.join(',') === prevGiftOrder) return;
+
+      var updated = JSON.parse(JSON.stringify(targetPerson));
+      updated.giftOrder = orderedIds.slice();
+
+      // Also reorder owned gifts array to match new relative order
+      var orderPos = {};
+      orderedIds.forEach(function (gid, idx) { orderPos[gid] = idx; });
+      updated.gifts.sort(function (a, b) {
+        var pa = Object.prototype.hasOwnProperty.call(orderPos, a.id) ? orderPos[a.id] : 9999;
+        var pb = Object.prototype.hasOwnProperty.call(orderPos, b.id) ? orderPos[b.id] : 9999;
+        return pa - pb;
+      });
+
+      window.AppDB.saveItem(updated).then(function () {
+        showToast('Order updated');
+      });
+    }
+  }
+
+  els.viewRoot.addEventListener('pointerdown', function (e) {
+    if (state.route !== 'list') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('input, button.icon-action-btn, button.status-toggle, a.gift-link, .add-gift-form')) {
+      return;
+    }
+
+    var giftItem = e.target.closest('.gift-item[data-gift-id]');
+    var personHeader = !giftItem ? e.target.closest('.person-header') : null;
+    if (!giftItem && !personHeader) return;
+
+    cancelPendingLongPress();
+
+    if (giftItem) {
+      var giftList = giftItem.closest('.gift-list');
+      if (!giftList) return;
+      drag = {
+        type: 'gift',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastY: e.clientY,
+        sourceEl: giftItem,
+        container: giftList,
+        itemSelector: '.gift-item[data-gift-id]',
+        idAttr: 'data-gift-id',
+        dragId: giftItem.getAttribute('data-gift-id'),
+        viewPersonId: giftItem.getAttribute('data-view-person-id'),
+        active: false,
+        timer: setTimeout(startActiveDrag, LONG_PRESS_MS),
+      };
+    } else if (personHeader) {
+      var personCard = personHeader.closest('.person-card[data-person-id]');
+      var peopleList = personCard ? personCard.closest('.people-list') : null;
+      if (!personCard || !peopleList) return;
+      drag = {
+        type: 'person',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastY: e.clientY,
+        sourceEl: personCard,
+        container: peopleList,
+        itemSelector: '.person-card[data-person-id]',
+        idAttr: 'data-person-id',
+        dragId: personCard.getAttribute('data-person-id'),
+        active: false,
+        timer: setTimeout(startActiveDrag, LONG_PRESS_MS),
+      };
+    }
+  });
+
+  window.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      var dx = e.clientX - drag.startX;
+      var dy = e.clientY - drag.startY;
+      if (Math.hypot(dx, dy) > MOVE_CANCEL_PX) {
+        cancelPendingLongPress();
+      } else {
+        drag.lastY = e.clientY;
+      }
+      return;
+    }
+    e.preventDefault();
+    updateDragPosition(e.clientY);
+  }, { passive: false });
+
+  // Prevent iOS Safari page scrolling while actively dragging an item
+  window.addEventListener('touchmove', function (e) {
+    if (drag && drag.active) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  window.addEventListener('pointerup', function (e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    finishDrag(true);
+  });
+
+  window.addEventListener('pointercancel', function (e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    finishDrag(false);
+  });
+
+  els.viewRoot.addEventListener('contextmenu', function (e) {
+    if (drag || e.target.closest('.person-header, .gift-main')) {
+      e.preventDefault();
+    }
+  });
+
+  /* ------------------------------------------------------------------------
      Delegated Interactions on List View
      ------------------------------------------------------------------------ */
   els.viewRoot.addEventListener('click', function (e) {
+    if (suppressNextClick) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressNextClick = false;
+      return;
+    }
     if (e.target.closest('[data-privacy-show]')) {
       setPrivacyHidden(false);
       return;

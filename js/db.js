@@ -59,11 +59,20 @@
     var gifts = Array.isArray(raw && raw.gifts)
       ? raw.gifts.map(function (g) { return normalizeGift(g, personId); }).filter(function (g) { return g.name.length > 0; })
       : [];
+    var giftOrder = [];
+    if (Array.isArray(raw && raw.giftOrder)) {
+      raw.giftOrder.forEach(function (gid) {
+        if (typeof gid === 'string' && gid && giftOrder.indexOf(gid) === -1) {
+          giftOrder.push(gid);
+        }
+      });
+    }
     return {
       id: personId,
       name: String((raw && raw.name) || '').trim(),
       budget: sanitizeNumber(raw && raw.budget),
       gifts: gifts,
+      giftOrder: giftOrder,
       createdAt: raw && typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
       updatedAt: Date.now(),
     };
