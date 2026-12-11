@@ -1,12 +1,10 @@
 (function () {
   'use strict';
 
-  /**
-   * Keep APP_VERSION in sync with sw.js CACHE_NAME and version.json.
-   */
-  var APP_VERSION = 'v2';
+  var BUILD_INFO = window.BUILD_INFO || { version: 'v1.0.2', updatedAt: '' };
   var DISPLAY_PREFS_KEY = 'gift_tracker_display_v2';
   var EXPANDED_KEY = 'gift_tracker_expanded_v2';
+  var PREV_VERSION_KEY = 'gift-tracker-prev-version';
 
   var THEME_COLORS = {
     paper: '#F6F2E9',
@@ -29,9 +27,14 @@
     filter: 'all', // 'all' | 'to-buy' | 'to-wrap' | 'done'
     expandedIds: loadExpandedIds(),
     display: loadDisplayPrefs(),
-    buildInfo: { version: APP_VERSION, sha: '', fullSha: '', deployedAt: '', repoUrl: '' },
-    updateReady: false,
-    swReg: null,
+    buildInfo: {
+      version: BUILD_INFO.version,
+      updatedAt: BUILD_INFO.updatedAt || '',
+      sha: '',
+      fullSha: '',
+      deployedAt: '',
+      repoUrl: '',
+    },
     deferredInstall: null,
   };
 
@@ -50,9 +53,8 @@
 
     // Footer
     footerStamp: document.getElementById('footerStamp'),
-    updateBtn: document.getElementById('updateBtn'),
-    updateBtnText: document.getElementById('updateBtnText'),
-    updateStatus: document.getElementById('updateStatus'),
+    refreshAppBtn: document.getElementById('refreshAppBtn'),
+    refreshBtnLabel: document.getElementById('refreshBtnLabel'),
 
     // Edit Gift Modal
     giftModalBackdrop: document.getElementById('giftModalBackdrop'),
@@ -1119,8 +1121,8 @@
 
   function renderFooterStamp() {
     var info = state.buildInfo;
-    var parts = ['<span>' + escapeHtml(info.version || APP_VERSION) + '</span>'];
-    var formattedDate = formatDeployDate(info.deployedAt);
+    var parts = ['<span>' + escapeHtml(info.version || BUILD_INFO.version) + '</span>'];
+    var formattedDate = formatDeployDate(info.deployedAt) || info.updatedAt;
     if (formattedDate) {
       parts.push('<span aria-hidden="true">·</span>');
       parts.push('<span>' + escapeHtml(formattedDate) + '</span>');
@@ -1158,113 +1160,91 @@
       });
   }
 
-  function markUpdateReady(msg) {
-    state.updateReady = true;
-    els.updateBtn.classList.add('is-ready');
-    els.updateBtnText.textContent = 'Update & reload';
-    els.updateStatus.textContent = msg || 'New version ready — tap to reload';
-    els.updateStatus.classList.add('is-good');
+  function checkPostUpdateBanner() {
+    // Clean cache-busting query param from URL bar if present
+    var url = new URL(window.location.href);
+    if (url.searchParams.has('updated')) {
+      url.searchParams.delete('updated');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+
+    var prevVersion = sessionStorage.getItem(PREV_VERSION_KEY);
+    if (prevVersion) {
+      sessionStorage.removeItem(PREV_VERSION_KEY);
+      if (prevVersion !== BUILD_INFO.version) {
+        showToast('Updated to ' + BUILD_INFO.version + '!');
+      } else {
+        showToast('Up to date (' + BUILD_INFO.version + ')');
+      }
+    }
   }
 
   function registerSW() {
     if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register('./sw.js', { scope: './' })
-      .then(function (reg) {
-        state.swReg = reg;
-        if (reg.waiting) markUpdateReady('New version downloaded — tap to reload');
-        reg.addEventListener('updatefound', function () {
-          var installing = reg.installing;
-          if (!installing) return;
-          installing.addEventListener('statechange', function () {
-            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-              markUpdateReady('New version downloaded — tap to reload');
-            }
-          });
-        });
-      })
-      .catch(function (err) {
-        console.warn('SW registration skipped:', err);
-      });
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+      return;
+    }
+
+    var hadController = Boolean(navigator.serviceWorker.controller);
+    var reloadingForUpdate = false;
 
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (window.__giftReloading) return;
-      window.__giftReloading = true;
+      // Only auto-reload when no edit/confirm modal is open
+      var modalOpen = !els.giftModalBackdrop.hidden || !els.personModalBackdrop.hidden || !els.confirmBackdrop.hidden;
+      if (!hadController || reloadingForUpdate || modalOpen) return;
+      reloadingForUpdate = true;
       window.location.reload();
+    });
+
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
+        .then(function (reg) { return reg.update().catch(function () {}); })
+        .catch(function () {});
     });
   }
 
-  function applyUpdate() {
-    if (state.swReg && state.swReg.waiting) {
-      state.swReg.waiting.postMessage({ type: 'SKIP_WAITING' });
-      setTimeout(function () {
-        if (!window.__giftReloading) {
-          window.__giftReloading = true;
-          window.location.reload();
-        }
-      }, 1500);
-      return;
-    }
-    if ('caches' in window) {
-      caches.keys().then(function (keys) {
-        return Promise.all(keys.map(function (k) { return caches.delete(k); }));
-      }).finally(function () {
-        window.location.reload();
-      });
-    } else {
-      window.location.reload();
-    }
-  }
+  if (els.refreshAppBtn) {
+    els.refreshAppBtn.addEventListener('click', function () {
+      els.refreshAppBtn.disabled = true;
+      els.refreshBtnLabel.textContent = 'Checking...';
 
-  els.updateBtn.addEventListener('click', function () {
-    if (state.updateReady) {
-      els.updateBtnText.textContent = 'Updating…';
-      applyUpdate();
-      return;
-    }
-    if (!navigator.onLine) {
-      els.updateStatus.textContent = 'Offline — connect to check';
-      els.updateStatus.classList.remove('is-good');
-      return;
-    }
+      fetch('./js/version.js?t=' + Date.now(), { cache: 'no-store' })
+        .then(function (probe) {
+          if (!probe.ok) throw new Error('Offline');
+          return probe.text();
+        })
+        .then(function () {
+          els.refreshBtnLabel.textContent = 'Updating...';
+          sessionStorage.setItem(PREV_VERSION_KEY, BUILD_INFO.version);
 
-    els.updateBtn.classList.add('is-checking');
-    els.updateBtn.disabled = true;
-    els.updateBtnText.textContent = 'Checking…';
-    els.updateStatus.textContent = '';
-    els.updateStatus.classList.remove('is-good');
+          var clearCaches = ('caches' in window)
+            ? caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+              }).catch(function () {})
+            : Promise.resolve();
 
-    var swCheck = state.swReg
-      ? state.swReg.update().then(function () { return Boolean(state.swReg.waiting); }).catch(function () { return false; })
-      : Promise.resolve(false);
+          var unregisterSw = ('serviceWorker' in navigator)
+            ? navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              }).catch(function () {})
+            : Promise.resolve();
 
-    Promise.all([swCheck, fetchLiveVersionJson()]).then(function (results) {
-      var swWaiting = results[0];
-      var remote = results[1];
-
-      els.updateBtn.classList.remove('is-checking');
-      els.updateBtn.disabled = false;
-
-      var remoteChanged = Boolean(
-        remote && (
-          (remote.version && remote.version !== APP_VERSION) ||
-          (remote.sha && state.buildInfo.sha && remote.sha !== state.buildInfo.sha)
-        )
-      );
-
-      if (swWaiting || remoteChanged) {
-        var label = remote && remote.sha ? ' (' + remote.version + ' · ' + remote.sha + ')' : '';
-        markUpdateReady('Update available' + label + ' — tap to reload');
-      } else {
-        if (remote) {
-          state.buildInfo = Object.assign({}, state.buildInfo, remote);
-          renderFooterStamp();
-        }
-        els.updateBtnText.textContent = 'Check for update';
-        els.updateStatus.textContent = 'You’re on the latest version';
-        els.updateStatus.classList.add('is-good');
-      }
+          return Promise.all([clearCaches, unregisterSw]).then(function () {
+            var nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('updated', String(Date.now()));
+            window.location.replace(nextUrl.toString());
+          });
+        })
+        .catch(function () {
+          els.refreshBtnLabel.textContent = 'Offline';
+          showToast('Offline — using saved app');
+          setTimeout(function () {
+            els.refreshBtnLabel.textContent = 'Update';
+            els.refreshAppBtn.disabled = false;
+          }, 2000);
+        });
     });
-  });
+  }
 
   /* ------------------------------------------------------------------------
      Boot
@@ -1272,15 +1252,18 @@
   function init() {
     applyDisplayPrefs();
     renderFooterStamp();
+    checkPostUpdateBanner();
 
-    // Fetch live Jekyll version.json stamp on startup
+    // Fetch live Jekyll version.json stamp on startup for commit SHA & deploy time
     fetchLiveVersionJson().then(function (info) {
       if (!info) return;
-      state.buildInfo = Object.assign({}, state.buildInfo, info);
+      state.buildInfo = Object.assign({}, state.buildInfo, {
+        sha: info.sha || '',
+        fullSha: info.fullSha || '',
+        deployedAt: info.deployedAt || '',
+        repoUrl: info.repoUrl || '',
+      });
       renderFooterStamp();
-      if (info.version && info.version !== APP_VERSION) {
-        markUpdateReady('New version (' + info.version + ') live — tap to reload');
-      }
     });
 
     registerSW();

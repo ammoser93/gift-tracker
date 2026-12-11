@@ -1,5 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
   <rect x="2" y="2" width="40" height="40" rx="9" fill="#FDFBF7" stroke="#BFB5A4" stroke-width="2"/>
-  <path d="M29 2h4a9 9 0 0 1 9 9v4L29 2Z" fill="#2F5D46"/>
-  <text x="21" y="30" text-anchor="middle" font-family="Georgia, 'Iowan Old Style', serif" font-size="24" font-weight="600" fill="#1F1D1A">G</text>
+  <!-- Gift Box Lid -->
+  <rect x="9.5" y="16.5" width="25" height="5.5" rx="1.6" fill="#ECE6D9" stroke="#1F1D1A" stroke-width="1.8"/>
+  <!-- Gift Box Base -->
+  <path d="M11.5 22v11.5a2 2 0 0 0 2 2h17a2 2 0 0 0 2-2V22" fill="#FDFBF7" stroke="#1F1D1A" stroke-width="1.8" stroke-linejoin="round"/>
+  <!-- Ribbon Vertical -->
+  <rect x="19.5" y="16.5" width="5" height="19" fill="#2F5D46"/>
+  <!-- Bow Loops -->
+  <path d="M22 16.5c-3.8 0-8-1.6-8-4.5a3.2 3.2 0 0 1 5.4-2.3c1.6 1.5 2.4 4.1 2.6 6.8Z" fill="#2F5D46"/>
+  <path d="M22 16.5c3.8 0 8-1.6 8-4.5a3.2 3.2 0 0 0-5.4-2.3c-1.6 1.5-2.4 4.1-2.6 6.8Z" fill="#2F5D46"/>
 </svg>

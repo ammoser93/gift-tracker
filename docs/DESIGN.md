@@ -21,4 +21,4 @@
 - Horizontal single-row filter strip (`flex-wrap: nowrap; overflow-x: auto`) and active filter summary bar.
 - Modals center on desktop and dock as bottom sheets on phones (`<= 640px`).
 - Destructive actions (delete gift, remove person, clear all) always show a confirmation dialog (`role="alertdialog"`) before deleting, followed by an Undo toast.
-- Quiet footer displays the live deploy version (`vN`), deploy timestamp, clickable commit SHA, and an inline **Check for update** button.
+- Quiet footer displays the SemVer version (`v1.0.x`), deploy timestamp, clickable commit SHA, and a one-tap **↻ Update** button that probes connectivity, refreshes caches, and reloads cleanly.

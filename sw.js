@@ -1,9 +1,9 @@
 /**
  * Network-first Service Worker for Christmas Gift List PWA.
- * Bump CACHE_NAME (and matching version in version.json + js/app.js)
+ * Bump CACHE_NAME (and matching version in js/version.js + version.json)
  * whenever any APP_SHELL file is modified.
  */
-const CACHE_NAME = 'gift-tracker-v2';
+const CACHE_NAME = 'gift-tracker-v1.0.2';
 
 const APP_SHELL = [
   './',
@@ -12,6 +12,7 @@ const APP_SHELL = [
   './README.md',
   './css/tokens.css',
   './css/styles.css',
+  './js/version.js',
   './js/firebase-config.js',
   './js/sample-data.js',
   './js/db.js',
@@ -26,21 +27,18 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: 'no-cache' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key.startsWith('gift-tracker-') && key !== CACHE_NAME)
-            .map((key) => caches.delete(key))
-        )
-      )
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+      ))
       .then(() => self.clients.claim())
   );
 });
@@ -51,36 +49,34 @@ self.addEventListener('message', (event) => {
   }
 });
 
+// Network-first strategy: always pulls latest updates when online, falls back to cache when offline
 self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  if (request.method !== 'GET') return;
+  if (event.request.method !== 'GET') return;
 
-  const url = new URL(request.url);
+  const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Always bypass cache for live Jekyll deploy stamp
   if (url.pathname.endsWith('/version.json')) {
     event.respondWith(
-      fetch(request, { cache: 'no-store' }).catch(() => caches.match(request))
+      fetch(event.request, { cache: 'no-store' }).catch(() => caches.match(event.request))
     );
     return;
   }
 
-  // Network-first with offline cache fallback for all same-origin assets
   event.respondWith(
-    fetch(request, { cache: 'no-cache' })
+    fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
-        if (response && response.ok) {
+        if (response && response.status === 200 && response.type === 'basic') {
           const copy = response.clone();
-          const key = request.mode === 'navigate' ? './index.html' : request;
+          const key = event.request.mode === 'navigate' ? './index.html' : event.request;
           caches.open(CACHE_NAME).then((cache) => cache.put(key, copy));
         }
         return response;
       })
       .catch(() =>
-        caches.match(request).then((cached) => {
+        caches.match(event.request).then((cached) => {
           if (cached) return cached;
-          if (request.mode === 'navigate') return caches.match('./index.html');
+          if (event.request.mode === 'navigate') return caches.match('./index.html');
           return undefined;
         })
       )
