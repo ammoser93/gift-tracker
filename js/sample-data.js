@@ -33,11 +33,12 @@
           {
             id: 'gift_sample_3',
             name: 'Framed family photo',
-            price: 25,
+            price: 50,
             bought: false,
             wrapped: false,
             store: '',
             note: '8x10 walnut frame',
+            splitWith: ['person_sample_dad'],
             createdAt: now - 2700,
           },
         ],

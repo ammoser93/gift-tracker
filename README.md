@@ -6,6 +6,7 @@ A calm, mobile-first Progressive Web App for tracking Christmas gift ideas, pric
 
 - **Add a person:** Type a name (and optional `$` budget) in the top bar on **Gifts** and tap **Add**.
 - **Log gift ideas fast:** Inside any person's card, type a gift idea + optional price and tap `+`.
+- **Split gifts between people:** Tap any gift and pick multiple people under **Split between** — the gift appears on each recipient's card with their exact share while counting only once in your grand total.
 - **Track progress in 1 tap:** Tap **Bought** or **Wrapped** on any gift (`Wrapped` automatically marks `Bought`).
 - **Check sums at a glance:** See every person's total right on their card, or switch to the **Totals** tab for a clean side-by-side breakdown.
 - **Filter while shopping:** Use **All**, **To Buy**, **To Wrap**, and **Wrapped** pills to focus on what's left.

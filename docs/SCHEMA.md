@@ -24,6 +24,7 @@ Each record represents one person on your Christmas gift list (`localStorage` ke
 | `wrapped` | `boolean` | `true` when wrapped (setting `bought` to `false` clears `wrapped`) |
 | `store` | `string` | Optional store name or `https://` URL |
 | `note` | `string` | Optional note (size, color, etc.) |
+| `splitWith` | `string[]` | Optional array of additional `person.id` recipients sharing this gift (price splits evenly to the exact cent across owner + `splitWith`, counted once in grand totals) |
 | `createdAt` | `number` | Epoch ms timestamp |
 
 ## Document: `settings`

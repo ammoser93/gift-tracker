@@ -30,9 +30,17 @@
     return Math.round(parsed * 100) / 100;
   }
 
-  function normalizeGift(raw) {
+  function normalizeGift(raw, ownerId) {
     var wrapped = Boolean(raw && raw.wrapped);
     var bought = wrapped ? true : Boolean(raw && raw.bought);
+    var splitWith = [];
+    if (Array.isArray(raw && raw.splitWith)) {
+      raw.splitWith.forEach(function (pid) {
+        if (typeof pid === 'string' && pid && pid !== ownerId && splitWith.indexOf(pid) === -1) {
+          splitWith.push(pid);
+        }
+      });
+    }
     return {
       id: raw && typeof raw.id === 'string' && raw.id ? raw.id : generateId('gift'),
       name: String((raw && raw.name) || '').trim(),
@@ -41,16 +49,18 @@
       wrapped: wrapped,
       store: String((raw && raw.store) || '').trim(),
       note: String((raw && raw.note) || '').trim(),
+      splitWith: splitWith,
       createdAt: raw && typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
     };
   }
 
   function normalizePerson(raw) {
+    var personId = raw && typeof raw.id === 'string' && raw.id ? raw.id : generateId('person');
     var gifts = Array.isArray(raw && raw.gifts)
-      ? raw.gifts.map(normalizeGift).filter(function (g) { return g.name.length > 0; })
+      ? raw.gifts.map(function (g) { return normalizeGift(g, personId); }).filter(function (g) { return g.name.length > 0; })
       : [];
     return {
-      id: raw && typeof raw.id === 'string' && raw.id ? raw.id : generateId('person'),
+      id: personId,
       name: String((raw && raw.name) || '').trim(),
       budget: sanitizeNumber(raw && raw.budget),
       gifts: gifts,

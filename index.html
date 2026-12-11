@@ -82,7 +82,7 @@
 
   <!-- Quiet Footer with Version Stamp & One-Tap Update Button -->
   <footer class="site-footer" aria-label="App version and updates">
-    <div id="footerStamp" class="footer-stamp-row">v1.0.3</div>
+    <div id="footerStamp" class="footer-stamp-row">v1.0.4</div>
     <div class="footer-update-row">
       <button id="refreshAppBtn" class="update-btn" type="button" title="Pull latest version">
         <span aria-hidden="true">↻</span>
@@ -158,6 +158,12 @@
           <span class="field-label">Note (size, color, etc.)</span>
           <input id="editGiftNote" type="text" maxlength="200" placeholder="Optional note">
         </label>
+
+        <div id="editGiftSplitSection" class="field" hidden>
+          <span class="field-label">Split between</span>
+          <div id="editGiftSplitList" class="split-picker" role="group" aria-label="Split gift between people"></div>
+          <div id="editGiftSplitSummary" class="split-summary"></div>
+        </div>
 
         <div class="check-row">
           <label class="check-pill">

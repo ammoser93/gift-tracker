@@ -65,6 +65,9 @@
     editGiftPrice: document.getElementById('editGiftPrice'),
     editGiftStore: document.getElementById('editGiftStore'),
     editGiftNote: document.getElementById('editGiftNote'),
+    editGiftSplitSection: document.getElementById('editGiftSplitSection'),
+    editGiftSplitList: document.getElementById('editGiftSplitList'),
+    editGiftSplitSummary: document.getElementById('editGiftSplitSummary'),
     editGiftBought: document.getElementById('editGiftBought'),
     editGiftWrapped: document.getElementById('editGiftWrapped'),
     deleteGiftBtn: document.getElementById('deleteGiftBtn'),
@@ -240,6 +243,66 @@
     return true;
   }
 
+  function buildPeopleById(people) {
+    var map = {};
+    people.forEach(function (p) { map[p.id] = p; });
+    return map;
+  }
+
+  function getGiftParticipants(ownerId, gift, peopleById) {
+    var list = [ownerId];
+    if (Array.isArray(gift.splitWith)) {
+      gift.splitWith.forEach(function (pid) {
+        if (pid && pid !== ownerId && peopleById[pid] && list.indexOf(pid) === -1) {
+          list.push(pid);
+        }
+      });
+    }
+    return list;
+  }
+
+  /**
+   * Splits gift.price evenly across participants to the exact cent so the sum
+   * of individual shares always equals gift.price with zero rounding drift.
+   */
+  function getSplitShare(price, participantIndex, participantCount) {
+    if (price === null || price === undefined) return null;
+    if (participantCount <= 1) return price;
+    var totalCents = Math.round(price * 100);
+    var base = Math.floor(totalCents / participantCount);
+    var rem = totalCents % participantCount;
+    return (base + (participantIndex < rem ? 1 : 0)) / 100;
+  }
+
+  /**
+   * Returns all gift entries belonging to a person (both owned and shared with
+   * them via splitWith), with that person's exact split share precomputed.
+   */
+  function getEntriesForPerson(personId, people, peopleById) {
+    var map = peopleById || buildPeopleById(people);
+    var entries = [];
+
+    people.forEach(function (owner) {
+      owner.gifts.forEach(function (gift) {
+        var participants = getGiftParticipants(owner.id, gift, map);
+        var idx = participants.indexOf(personId);
+        if (idx === -1) return;
+        entries.push({
+          ownerId: owner.id,
+          gift: gift,
+          participants: participants,
+          sharePrice: getSplitShare(gift.price, idx, participants.length),
+          isSplit: participants.length > 1,
+        });
+      });
+    });
+
+    entries.sort(function (a, b) {
+      return (b.gift.createdAt || 0) - (a.gift.createdAt || 0);
+    });
+    return entries;
+  }
+
   function computeTotals(people) {
     var grandTotal = 0;
     var spentTotal = 0;
@@ -348,13 +411,14 @@
   /* ------------------------------------------------------------------------
      View: Gifts List (#list)
      ------------------------------------------------------------------------ */
-  function buildPersonSubtitle(person) {
-    var total = person.gifts.length;
+  function buildPersonSubtitle(entries) {
+    var total = entries.length;
     if (total === 0) return 'No gifts yet — tap to add';
     var toBuy = 0;
     var toWrap = 0;
     var wrapped = 0;
-    person.gifts.forEach(function (g) {
+    entries.forEach(function (entry) {
+      var g = entry.gift;
       if (g.wrapped) wrapped += 1;
       else if (g.bought) toWrap += 1;
       else toBuy += 1;
@@ -369,11 +433,25 @@
     return parts.join(' · ');
   }
 
-  function renderGiftRowHtml(personId, gift) {
+  function renderGiftRowHtml(viewPersonId, entry, peopleById) {
+    var gift = entry.gift;
+    var ownerId = entry.ownerId;
     var urlInfo = parseSafeUrl(gift.store);
     var metaParts = [];
-    if (gift.price !== null) {
-      metaParts.push('<span class="gift-price">' + escapeHtml(formatMoney(gift.price)) + '</span>');
+    if (entry.sharePrice !== null) {
+      metaParts.push('<span class="gift-price">' + escapeHtml(formatMoney(entry.sharePrice)) + '</span>');
+    }
+    if (entry.isSplit) {
+      var others = entry.participants
+        .filter(function (pid) { return pid !== viewPersonId && peopleById[pid]; })
+        .map(function (pid) { return peopleById[pid].name; });
+      var splitLabel = gift.price !== null
+        ? 'Split ' + entry.participants.length + ' · ' + formatMoney(gift.price) + ' total'
+        : 'Split ' + entry.participants.length;
+      if (others.length) {
+        splitLabel += ' · w/ ' + others.join(', ');
+      }
+      metaParts.push('<span class="gift-split-badge">' + escapeHtml(splitLabel) + '</span>');
     }
     if (urlInfo) {
       metaParts.push(
@@ -389,15 +467,15 @@
 
     return (
       '<li class="gift-item' + (gift.wrapped ? ' is-wrapped' : '') + '">' +
-        '<div class="gift-main" role="button" tabindex="0" data-action="edit-gift" data-person-id="' + escapeHtml(personId) + '" data-gift-id="' + escapeHtml(gift.id) + '">' +
+        '<div class="gift-main" role="button" tabindex="0" data-action="edit-gift" data-person-id="' + escapeHtml(ownerId) + '" data-gift-id="' + escapeHtml(gift.id) + '">' +
           '<div class="gift-title">' + escapeHtml(gift.name) + '</div>' +
           (metaParts.length ? '<div class="gift-meta">' + metaParts.join(' · ') + '</div>' : '') +
         '</div>' +
         '<div class="gift-toggles">' +
-          '<button type="button" class="status-toggle' + (gift.bought ? ' is-bought' : '') + '" data-action="toggle-bought" data-person-id="' + escapeHtml(personId) + '" data-gift-id="' + escapeHtml(gift.id) + '" aria-pressed="' + gift.bought + '">' +
+          '<button type="button" class="status-toggle' + (gift.bought ? ' is-bought' : '') + '" data-action="toggle-bought" data-person-id="' + escapeHtml(ownerId) + '" data-gift-id="' + escapeHtml(gift.id) + '" aria-pressed="' + gift.bought + '">' +
             (gift.bought ? '✓ ' : '') + 'Bought' +
           '</button>' +
-          '<button type="button" class="status-toggle' + (gift.wrapped ? ' is-wrapped' : '') + '" data-action="toggle-wrapped" data-person-id="' + escapeHtml(personId) + '" data-gift-id="' + escapeHtml(gift.id) + '" aria-pressed="' + gift.wrapped + '">' +
+          '<button type="button" class="status-toggle' + (gift.wrapped ? ' is-wrapped' : '') + '" data-action="toggle-wrapped" data-person-id="' + escapeHtml(ownerId) + '" data-gift-id="' + escapeHtml(gift.id) + '" aria-pressed="' + gift.wrapped + '">' +
             (gift.wrapped ? '✓ ' : '') + 'Wrapped' +
           '</button>' +
         '</div>' +
@@ -407,6 +485,7 @@
 
   function renderListView(focusPersonGiftInputId) {
     var totals = computeTotals(state.people);
+    var peopleById = buildPeopleById(state.people);
     var boughtPct = totals.totalGifts ? (totals.boughtGifts / totals.totalGifts) * 100 : 0;
     var wrappedPct = totals.totalGifts ? (totals.wrappedGifts / totals.totalGifts) * 100 : 0;
     var pCount = state.people.length;
@@ -417,16 +496,17 @@
       done: 'Wrapped',
     };
 
-    var filteredGiftCount = 0;
+    var filteredGiftIds = new Set();
     var cardsHtml = '';
 
     state.people.forEach(function (person) {
-      var visibleGifts = person.gifts.filter(function (g) { return matchesFilter(g, state.filter); });
-      if (state.filter !== 'all' && visibleGifts.length === 0) return;
-      filteredGiftCount += visibleGifts.length;
+      var allEntries = getEntriesForPerson(person.id, state.people, peopleById);
+      var visibleEntries = allEntries.filter(function (entry) { return matchesFilter(entry.gift, state.filter); });
+      if (state.filter !== 'all' && visibleEntries.length === 0) return;
+      visibleEntries.forEach(function (entry) { filteredGiftIds.add(entry.gift.id); });
 
       var isExpanded = state.filter !== 'all' || state.expandedIds.has(person.id);
-      var personSum = person.gifts.reduce(function (acc, g) { return acc + (g.price || 0); }, 0);
+      var personSum = allEntries.reduce(function (acc, entry) { return acc + (entry.sharePrice || 0); }, 0);
 
       var budgetHtml = '';
       var hairlineHtml = '';
@@ -451,9 +531,9 @@
             '</form>'
           : '';
 
-        var listHtml = visibleGifts.length === 0
+        var listHtml = visibleEntries.length === 0
           ? '<div class="person-empty-gifts">Type a gift idea above and tap +</div>'
-          : '<ul class="gift-list">' + visibleGifts.map(function (g) { return renderGiftRowHtml(person.id, g); }).join('') + '</ul>';
+          : '<ul class="gift-list">' + visibleEntries.map(function (entry) { return renderGiftRowHtml(person.id, entry, peopleById); }).join('') + '</ul>';
 
         bodyHtml = '<div class="person-body">' + addFormHtml + listHtml + '</div>';
       }
@@ -467,7 +547,7 @@
                   '<svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>' +
                   '<span class="person-name">' + escapeHtml(person.name) + '</span>' +
                 '</div>' +
-                '<div class="person-sub">' + buildPersonSubtitle(person) + '</div>' +
+                '<div class="person-sub">' + buildPersonSubtitle(allEntries) + '</div>' +
               '</div>' +
               '<div class="person-sum-col">' +
                 '<div class="person-sum">' + escapeHtml(formatMoney(personSum)) + '</div>' +
@@ -482,6 +562,8 @@
           bodyHtml +
         '</article>';
     });
+
+    var filteredGiftCount = filteredGiftIds.size;
 
     var allExpanded = pCount > 0 && state.people.every(function (p) { return state.expandedIds.has(p.id); });
 
@@ -673,15 +755,17 @@
       return;
     }
 
+    var peopleById = buildPeopleById(state.people);
     var rowsHtml = state.people.map(function (person) {
+      var entries = getEntriesForPerson(person.id, state.people, peopleById);
       var planned = 0;
       var spent = 0;
       var wrapped = 0;
-      person.gifts.forEach(function (g) {
-        var price = g.price || 0;
-        planned += price;
-        if (g.bought) spent += price;
-        if (g.wrapped) wrapped += 1;
+      entries.forEach(function (entry) {
+        var share = entry.sharePrice || 0;
+        planned += share;
+        if (entry.gift.bought) spent += share;
+        if (entry.gift.wrapped) wrapped += 1;
       });
       var isOver = person.budget !== null && person.budget > 0 && planned > person.budget;
       var budgetCell = person.budget !== null && person.budget > 0 ? formatMoney(person.budget) : '—';
@@ -690,7 +774,7 @@
         '<div class="totals-row">' +
           '<button type="button" class="totals-person-btn" data-jump-person="' + escapeHtml(person.id) + '">' +
             '<span class="totals-person-name">' + escapeHtml(person.name) + '</span>' +
-            '<span class="totals-person-meta">' + person.gifts.length + ' gifts · ' + wrapped + ' wrapped</span>' +
+            '<span class="totals-person-meta">' + entries.length + (entries.length === 1 ? ' gift' : ' gifts') + ' · ' + wrapped + ' wrapped</span>' +
           '</button>' +
           '<div class="totals-num">' + escapeHtml(formatMoney(spent)) + '</div>' +
           '<div class="totals-num' + (isOver ? ' is-over' : '') + '">' + escapeHtml(formatMoney(planned)) + '</div>' +
@@ -835,6 +919,77 @@
     }
   }
 
+  function getSelectedSplitIds() {
+    var ids = [];
+    els.editGiftSplitList.querySelectorAll('input[type="checkbox"]:checked').forEach(function (cb) {
+      ids.push(cb.value);
+    });
+    return ids;
+  }
+
+  function updateSplitSummary() {
+    var selectedIds = getSelectedSplitIds();
+    var count = selectedIds.length;
+    var peopleById = buildPeopleById(state.people);
+    var price = window.AppDB.sanitizeNumber(els.editGiftPrice.value);
+
+    els.editGiftSplitList.querySelectorAll('.split-chip').forEach(function (chip) {
+      var cb = chip.querySelector('input');
+      chip.classList.toggle('is-selected', Boolean(cb && cb.checked));
+    });
+
+    if (count === 0) {
+      els.editGiftSplitSummary.textContent = 'Select at least 1 person';
+      return;
+    }
+
+    if (count === 1) {
+      var onlyPerson = peopleById[selectedIds[0]];
+      els.editGiftSplitSummary.textContent = onlyPerson ? 'All for ' + onlyPerson.name : '';
+      return;
+    }
+
+    if (price !== null && price > 0) {
+      var firstShare = getSplitShare(price, 0, count);
+      var lastShare = getSplitShare(price, count - 1, count);
+      var shareText = firstShare === lastShare
+        ? formatMoney(firstShare) + ' each'
+        : formatMoney(firstShare) + ' / ' + formatMoney(lastShare);
+      els.editGiftSplitSummary.textContent =
+        'Split ' + count + ' ways: ' + shareText + ' (' + formatMoney(price) + ' total)';
+    } else {
+      var names = selectedIds
+        .map(function (id) { return peopleById[id] ? peopleById[id].name : ''; })
+        .filter(Boolean);
+      els.editGiftSplitSummary.textContent = 'Split between ' + names.join(', ');
+    }
+  }
+
+  function renderSplitPicker(ownerId, gift) {
+    if (state.people.length < 2) {
+      els.editGiftSplitSection.hidden = true;
+      els.editGiftSplitList.innerHTML = '';
+      els.editGiftSplitSummary.textContent = '';
+      return;
+    }
+
+    var peopleById = buildPeopleById(state.people);
+    var participants = getGiftParticipants(ownerId, gift, peopleById);
+
+    els.editGiftSplitList.innerHTML = state.people.map(function (p) {
+      var checked = participants.indexOf(p.id) !== -1;
+      return (
+        '<label class="split-chip' + (checked ? ' is-selected' : '') + '">' +
+          '<input type="checkbox" value="' + escapeHtml(p.id) + '"' + (checked ? ' checked' : '') + '>' +
+          '<span>' + escapeHtml(p.name) + '</span>' +
+        '</label>'
+      );
+    }).join('');
+
+    els.editGiftSplitSection.hidden = false;
+    updateSplitSummary();
+  }
+
   function openEditGiftModal(personId, giftId) {
     var person = state.people.find(function (p) { return p.id === personId; });
     var gift = person && person.gifts.find(function (g) { return g.id === giftId; });
@@ -848,6 +1003,8 @@
     els.editGiftNote.value = gift.note;
     els.editGiftBought.checked = gift.bought;
     els.editGiftWrapped.checked = gift.wrapped;
+
+    renderSplitPicker(personId, gift);
 
     els.giftModalBackdrop.hidden = false;
     document.body.style.overflow = 'hidden';
@@ -932,6 +1089,20 @@
     if (!els.editGiftBought.checked) els.editGiftWrapped.checked = false;
   });
 
+  els.editGiftPrice.addEventListener('input', function () {
+    if (!els.editGiftSplitSection.hidden) updateSplitSummary();
+  });
+
+  els.editGiftSplitList.addEventListener('change', function (e) {
+    var cb = e.target;
+    if (!cb || cb.type !== 'checkbox') return;
+    if (getSelectedSplitIds().length === 0) {
+      cb.checked = true;
+      showToast('Pick at least 1 person');
+    }
+    updateSplitSummary();
+  });
+
   els.editGiftForm.addEventListener('submit', function (e) {
     e.preventDefault();
     var personId = els.editGiftPersonId.value;
@@ -939,22 +1110,60 @@
     var person = state.people.find(function (p) { return p.id === personId; });
     if (!person) return;
 
-    var updated = JSON.parse(JSON.stringify(person));
-    var gift = updated.gifts.find(function (g) { return g.id === giftId; });
-    if (!gift) return;
-
     var name = els.editGiftName.value.trim();
     if (!name) return;
 
-    gift.name = name;
-    gift.price = window.AppDB.sanitizeNumber(els.editGiftPrice.value);
-    gift.store = els.editGiftStore.value.trim();
-    gift.note = els.editGiftNote.value.trim();
-    gift.wrapped = els.editGiftWrapped.checked;
-    gift.bought = gift.wrapped ? true : els.editGiftBought.checked;
+    var selectedIds = els.editGiftSplitSection.hidden ? [personId] : getSelectedSplitIds();
+    if (selectedIds.length === 0) selectedIds = [personId];
 
+    var newPrice = window.AppDB.sanitizeNumber(els.editGiftPrice.value);
+    var newStore = els.editGiftStore.value.trim();
+    var newNote = els.editGiftNote.value.trim();
+    var newWrapped = els.editGiftWrapped.checked;
+    var newBought = newWrapped ? true : els.editGiftBought.checked;
+
+    if (selectedIds.indexOf(personId) !== -1) {
+      var updated = JSON.parse(JSON.stringify(person));
+      var gift = updated.gifts.find(function (g) { return g.id === giftId; });
+      if (!gift) return;
+
+      gift.name = name;
+      gift.price = newPrice;
+      gift.store = newStore;
+      gift.note = newNote;
+      gift.wrapped = newWrapped;
+      gift.bought = newBought;
+      gift.splitWith = selectedIds.filter(function (id) { return id !== personId; });
+
+      closeModals();
+      window.AppDB.saveItem(updated);
+      return;
+    }
+
+    // Owner was unchecked — transfer gift to the first newly selected person
+    var nextPeople = JSON.parse(JSON.stringify(state.people));
+    var oldOwner = nextPeople.find(function (p) { return p.id === personId; });
+    var newOwnerId = selectedIds[0];
+    var newOwner = nextPeople.find(function (p) { return p.id === newOwnerId; });
+    if (!oldOwner || !newOwner) return;
+
+    var giftIdx = oldOwner.gifts.findIndex(function (g) { return g.id === giftId; });
+    if (giftIdx === -1) return;
+    var moved = oldOwner.gifts.splice(giftIdx, 1)[0];
+
+    moved.name = name;
+    moved.price = newPrice;
+    moved.store = newStore;
+    moved.note = newNote;
+    moved.wrapped = newWrapped;
+    moved.bought = newBought;
+    moved.splitWith = selectedIds.slice(1);
+    newOwner.gifts.unshift(moved);
+
+    state.expandedIds.add(newOwnerId);
+    saveExpandedIds();
     closeModals();
-    window.AppDB.saveItem(updated);
+    window.AppDB.batchImportItems(nextPeople, { replace: true });
   });
 
   els.deleteGiftBtn.addEventListener('click', function () {
@@ -967,9 +1176,15 @@
     if (idx === -1) return;
     var gift = person.gifts[idx];
 
+    var peopleById = buildPeopleById(state.people);
+    var participants = getGiftParticipants(personId, gift, peopleById);
+    var targetDesc = participants.length > 1
+      ? '(split between ' + participants.map(function (id) { return peopleById[id].name; }).join(', ') + ')'
+      : 'from ' + person.name + '’s list';
+
     confirmDelete({
       title: 'Delete gift?',
-      message: 'Are you sure you want to delete "' + gift.name + '" from ' + person.name + '’s list?',
+      message: 'Are you sure you want to delete "' + gift.name + '" ' + targetDesc + '?',
       confirmLabel: 'Delete',
     }).then(function (confirmed) {
       if (!confirmed) return;
@@ -1011,24 +1226,64 @@
     var person = state.people.find(function (p) { return p.id === personId; });
     if (!person) return;
 
-    var count = person.gifts.length;
-    var note = count > 0 ? ' and ' + (count === 1 ? 'their 1 gift' : 'all ' + count + ' of their gifts') : '';
+    var peopleById = buildPeopleById(state.people);
+    var exclusiveCount = 0;
+    var sharedOwnedCount = 0;
+    person.gifts.forEach(function (g) {
+      var participants = getGiftParticipants(personId, g, peopleById);
+      if (participants.length > 1) sharedOwnedCount += 1;
+      else exclusiveCount += 1;
+    });
+
+    var note = exclusiveCount > 0
+      ? ' and ' + (exclusiveCount === 1 ? 'their 1 gift' : 'their ' + exclusiveCount + ' gifts')
+      : '';
+    var sharedNote = sharedOwnedCount > 0
+      ? ' ' + sharedOwnedCount + ' shared ' + (sharedOwnedCount === 1 ? 'gift' : 'gifts') + ' will stay on the other recipients’ lists.'
+      : '';
 
     confirmDelete({
       title: 'Remove ' + person.name + '?',
-      message: 'Are you sure you want to remove ' + person.name + note + '?',
+      message: 'Are you sure you want to remove ' + person.name + note + '?' + sharedNote,
       confirmLabel: 'Remove',
     }).then(function (confirmed) {
       if (!confirmed) return;
-      var snapshot = JSON.parse(JSON.stringify(person));
+      var previousAll = JSON.parse(JSON.stringify(state.people));
+      var nextPeople = JSON.parse(JSON.stringify(state.people));
+      var removedPerson = nextPeople.find(function (p) { return p.id === personId; });
+
+      // Transfer any shared gifts owned by this person to the next remaining recipient
+      if (removedPerson) {
+        removedPerson.gifts.forEach(function (g) {
+          var others = (g.splitWith || []).filter(function (pid) { return pid !== personId; });
+          var newOwner = others.length ? nextPeople.find(function (p) { return p.id === others[0]; }) : null;
+          if (newOwner) {
+            var transferred = JSON.parse(JSON.stringify(g));
+            transferred.splitWith = others.slice(1);
+            newOwner.gifts.unshift(transferred);
+          }
+        });
+      }
+
+      // Remove the person and strip them from any remaining splitWith lists
+      nextPeople = nextPeople.filter(function (p) { return p.id !== personId; });
+      nextPeople.forEach(function (p) {
+        p.gifts.forEach(function (g) {
+          if (Array.isArray(g.splitWith)) {
+            g.splitWith = g.splitWith.filter(function (pid) { return pid !== personId; });
+          }
+        });
+      });
+
       state.expandedIds.delete(personId);
       saveExpandedIds();
       closeModals();
-      window.AppDB.deleteItem(personId).then(function () {
-        showToast('Removed ' + snapshot.name, function () {
-          state.expandedIds.add(snapshot.id);
+
+      window.AppDB.batchImportItems(nextPeople, { replace: true }).then(function () {
+        showToast('Removed ' + person.name, function () {
+          state.expandedIds.add(person.id);
           saveExpandedIds();
-          window.AppDB.saveItem(snapshot);
+          window.AppDB.batchImportItems(previousAll, { replace: true });
         });
       });
     });
