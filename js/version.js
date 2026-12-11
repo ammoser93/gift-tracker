@@ -1,11 +1,11 @@
 /**
  * Build & version metadata.
- * Updated automatically on deploy by .github/workflows/deploy.yml.
+ * Update with .\scripts\stamp-version.ps1 before pushing a new release to main.
  */
 export const BUILD_INFO = {
   version: '1.0.0',
   date: '2026-12-11',
-  commit: 'initial',
+  commit: '0ea608d',
 };
 
 let swRegistration = null;
