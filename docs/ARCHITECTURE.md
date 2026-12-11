@@ -20,7 +20,7 @@ Migrating to Firebase later requires only populating `js/firebase-config.js`, sw
 
 ## 3. Caching & Release Checklist
 Whenever any file in `sw.js`'s `APP_SHELL` changes:
-1. Bump SemVer `CACHE_NAME` in `sw.js` (e.g. `gift-tracker-v1.0.2` -> `gift-tracker-v1.0.3`).
-2. Update the matching `version` in `js/version.js` (`v1.0.3` + timestamp) and `version.json` (`"v1.0.3"`).
+1. Bump `APP_VER` in `sw.js` (e.g. `1.0.7` -> `1.0.8`) and the matching `?v=1.0.8` query params on CSS/JS links in `index.html`.
+2. Update the matching `version` in `js/version.js` (`v1.0.8` + timestamp) and `version.json` (`"v1.0.8"`).
 3. Verify mobile `375px` layout and all 3 themes (`Paper`, `Sepia`, `Night`).
-4. Commit and push to `main` — GitHub Pages automatically stamps the new SHA and deploy time in `version.json`, and the footer's one-tap **Update** button safely probes connectivity, clears SW caches, and reloads cleanly.
+4. Commit and push to `main` — GitHub Pages automatically stamps the new SHA and deploy time in `version.json`, and the footer's one-tap **Update** button probes connectivity, clears SW caches, revalidates the browser HTTP cache (`cache: 'reload'`), and reloads cleanly.

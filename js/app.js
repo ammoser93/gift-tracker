@@ -1886,11 +1886,26 @@
               }).catch(function () {})
             : Promise.resolve();
 
-          return Promise.all([clearCaches, unregisterSw]).then(function () {
-            var nextUrl = new URL(window.location.href);
-            nextUrl.searchParams.set('updated', String(Date.now()));
-            window.location.replace(nextUrl.toString());
+          // Force-revalidate the browser's HTTP cache (bypassing GitHub Pages' 10-min max-age)
+          var urlsToRefresh = ['./', './index.html', './README.md', './sw.js'];
+          document.querySelectorAll('link[rel="stylesheet"][href], script[src]').forEach(function (el) {
+            var ref = el.getAttribute('href') || el.getAttribute('src');
+            if (ref && ref.startsWith('./') && urlsToRefresh.indexOf(ref) === -1) {
+              urlsToRefresh.push(ref);
+            }
           });
+
+          return Promise.all([clearCaches, unregisterSw])
+            .then(function () {
+              return Promise.all(urlsToRefresh.map(function (url) {
+                return fetch(url, { cache: 'reload' }).catch(function () {});
+              }));
+            })
+            .then(function () {
+              var nextUrl = new URL(window.location.href);
+              nextUrl.searchParams.set('updated', String(Date.now()));
+              window.location.replace(nextUrl.toString());
+            });
         })
         .catch(function () {
           els.refreshBtnLabel.textContent = 'Offline';
