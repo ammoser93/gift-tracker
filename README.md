@@ -10,6 +10,7 @@ A calm, mobile-first Progressive Web App for tracking Christmas gift ideas, pric
 - **Track progress in 1 tap:** Tap **Bought** or **Wrapped** on any gift (`Wrapped` automatically marks `Bought`).
 - **Check sums at a glance:** See every person's total right on their card, or switch to the **Totals** tab for a clean side-by-side breakdown.
 - **Filter while shopping:** Use **All**, **To Buy**, **To Wrap**, and **Wrapped** pills to focus on what's left.
+- **Quick privacy hide/show:** Tap the eye icon in the top bar anytime to instantly mask gift names, notes, and prices from prying eyes (always defaults to shown when you open the app).
 - **Customize reading comfort:** Tap **`Aa`** in the top bar to switch between **Paper**, **Sepia**, and **Night** themes, text size, and line spacing.
 
 ## Backups & Phone Storage

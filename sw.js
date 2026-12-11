@@ -3,7 +3,7 @@
  * Bump CACHE_NAME (and matching version in js/version.js + version.json)
  * whenever any APP_SHELL file is modified.
  */
-const CACHE_NAME = 'gift-tracker-v1.0.4';
+const CACHE_NAME = 'gift-tracker-v1.0.5';
 
 const APP_SHELL = [
   './',

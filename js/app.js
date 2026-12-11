@@ -25,6 +25,7 @@
     people: [],
     settings: { title: 'Christmas Gifts', year: new Date().getFullYear() },
     filter: 'all', // 'all' | 'to-buy' | 'to-wrap' | 'done'
+    privacyHidden: false, // Always defaults to shown on startup
     expandedIds: loadExpandedIds(),
     display: loadDisplayPrefs(),
     buildInfo: {
@@ -47,6 +48,7 @@
     viewRoot: document.getElementById('viewRoot'),
     modeBadge: document.getElementById('modeBadge'),
     installBtn: document.getElementById('installBtn'),
+    privacyBtn: document.getElementById('privacyBtn'),
     aaBtn: document.getElementById('aaBtn'),
     aaPopover: document.getElementById('aaPopover'),
     themeColorMeta: document.querySelector('meta[name="theme-color"]'),
@@ -98,6 +100,41 @@
      ------------------------------------------------------------------------ */
   function formatMoney(amount) {
     return currencyFmt.format(amount || 0);
+  }
+
+  function displayMoney(amount) {
+    return state.privacyHidden ? '$•••' : formatMoney(amount);
+  }
+
+  function syncPrivacyUI() {
+    if (!els.privacyBtn) return;
+    var hidden = state.privacyHidden;
+    els.privacyBtn.setAttribute('aria-pressed', String(hidden));
+    els.privacyBtn.setAttribute('aria-label', hidden ? 'Show gifts and prices' : 'Hide gifts and prices');
+    els.privacyBtn.setAttribute('title', hidden ? 'Show gifts and prices' : 'Hide gifts and prices');
+    var openIcon = els.privacyBtn.querySelector('.eye-open-icon');
+    var offIcon = els.privacyBtn.querySelector('.eye-off-icon');
+    if (openIcon) openIcon.hidden = hidden;
+    if (offIcon) offIcon.hidden = !hidden;
+  }
+
+  function setPrivacyHidden(hidden) {
+    state.privacyHidden = Boolean(hidden);
+    if (state.privacyHidden) {
+      closeModals();
+    }
+    syncPrivacyUI();
+    renderCurrentRoute();
+  }
+
+  function renderPrivacyBannerHtml() {
+    if (!state.privacyHidden) return '';
+    return (
+      '<div class="privacy-banner" role="status">' +
+        '<span>Gifts &amp; prices hidden</span>' +
+        '<button type="button" class="btn btn-primary" data-privacy-show="1">Show</button>' +
+      '</div>'
+    );
   }
 
   function escapeHtml(str) {
@@ -436,6 +473,26 @@
   function renderGiftRowHtml(viewPersonId, entry, peopleById) {
     var gift = entry.gift;
     var ownerId = entry.ownerId;
+
+    if (state.privacyHidden) {
+      return (
+        '<li class="gift-item' + (gift.wrapped ? ' is-wrapped' : '') + '">' +
+          '<div class="gift-main" role="button" tabindex="0" data-action="edit-gift" data-person-id="' + escapeHtml(ownerId) + '" data-gift-id="' + escapeHtml(gift.id) + '">' +
+            '<div class="gift-title is-masked">••••••••</div>' +
+            (entry.sharePrice !== null ? '<div class="gift-meta"><span class="is-masked">$•••</span></div>' : '') +
+          '</div>' +
+          '<div class="gift-toggles">' +
+            '<button type="button" class="status-toggle' + (gift.bought ? ' is-bought' : '') + '" data-action="toggle-bought" data-person-id="' + escapeHtml(ownerId) + '" data-gift-id="' + escapeHtml(gift.id) + '" aria-pressed="' + gift.bought + '">' +
+              (gift.bought ? '✓ ' : '') + 'Bought' +
+            '</button>' +
+            '<button type="button" class="status-toggle' + (gift.wrapped ? ' is-wrapped' : '') + '" data-action="toggle-wrapped" data-person-id="' + escapeHtml(ownerId) + '" data-gift-id="' + escapeHtml(gift.id) + '" aria-pressed="' + gift.wrapped + '">' +
+              (gift.wrapped ? '✓ ' : '') + 'Wrapped' +
+            '</button>' +
+          '</div>' +
+        '</li>'
+      );
+    }
+
     var urlInfo = parseSafeUrl(gift.store);
     var metaParts = [];
     if (entry.sharePrice !== null) {
@@ -514,7 +571,7 @@
         var pct = Math.min(100, (personSum / person.budget) * 100);
         var isOver = personSum > person.budget;
         var isWarn = !isOver && pct >= 85;
-        budgetHtml = '<div class="person-budget' + (isOver ? ' is-over' : '') + '">of ' + escapeHtml(formatMoney(person.budget)) + '</div>';
+        budgetHtml = '<div class="person-budget' + (isOver ? ' is-over' : '') + '">of ' + escapeHtml(displayMoney(person.budget)) + '</div>';
         hairlineHtml =
           '<div class="budget-hairline" aria-hidden="true">' +
             '<div class="budget-hairline-fill' + (isOver ? ' is-over' : isWarn ? ' is-warn' : '') + '" style="width:' + pct + '%"></div>' +
@@ -550,7 +607,7 @@
                 '<div class="person-sub">' + buildPersonSubtitle(allEntries) + '</div>' +
               '</div>' +
               '<div class="person-sum-col">' +
-                '<div class="person-sum">' + escapeHtml(formatMoney(personSum)) + '</div>' +
+                '<div class="person-sum' + (state.privacyHidden ? ' is-masked' : '') + '">' + escapeHtml(displayMoney(personSum)) + '</div>' +
                 budgetHtml +
               '</div>' +
             '</button>' +
@@ -614,15 +671,16 @@
     }
 
     els.viewRoot.innerHTML =
+      renderPrivacyBannerHtml() +
       '<section class="ledger-card" aria-label="Spending summary">' +
         '<div class="ledger-top">' +
           '<div>' +
             '<div class="ledger-label">Total Planned</div>' +
-            '<div class="ledger-total">' + escapeHtml(formatMoney(totals.grandTotal)) + '</div>' +
+            '<div class="ledger-total' + (state.privacyHidden ? ' is-masked' : '') + '">' + escapeHtml(displayMoney(totals.grandTotal)) + '</div>' +
           '</div>' +
           '<div class="ledger-splits">' +
-            '<div>Spent: <strong>' + escapeHtml(formatMoney(totals.spentTotal)) + '</strong></div>' +
-            '<div>Left: <strong>' + escapeHtml(formatMoney(totals.remainingTotal)) + '</strong></div>' +
+            '<div>Spent: <strong>' + escapeHtml(displayMoney(totals.spentTotal)) + '</strong></div>' +
+            '<div>Left: <strong>' + escapeHtml(displayMoney(totals.remainingTotal)) + '</strong></div>' +
           '</div>' +
         '</div>' +
         '<div class="progress-track" aria-hidden="true">' +
@@ -631,7 +689,7 @@
         '</div>' +
         '<div class="ledger-meta">' +
           '<span>' + pCount + (pCount === 1 ? ' person' : ' people') + ' · ' + totals.totalGifts + (totals.totalGifts === 1 ? ' gift' : ' gifts') + ' · ' + totals.boughtGifts + ' bought · ' + totals.wrappedGifts + ' wrapped</span>' +
-          (totals.hasAnyBudget ? '<span>Budgets: ' + escapeHtml(formatMoney(totals.totalBudget)) + '</span>' : '') +
+          (totals.hasAnyBudget ? '<span>Budgets: ' + escapeHtml(displayMoney(totals.totalBudget)) + '</span>' : '') +
         '</div>' +
       '</section>' +
 
@@ -768,7 +826,7 @@
         if (entry.gift.wrapped) wrapped += 1;
       });
       var isOver = person.budget !== null && person.budget > 0 && planned > person.budget;
-      var budgetCell = person.budget !== null && person.budget > 0 ? formatMoney(person.budget) : '—';
+      var budgetCell = person.budget !== null && person.budget > 0 ? displayMoney(person.budget) : '—';
 
       return (
         '<div class="totals-row">' +
@@ -776,14 +834,15 @@
             '<span class="totals-person-name">' + escapeHtml(person.name) + '</span>' +
             '<span class="totals-person-meta">' + entries.length + (entries.length === 1 ? ' gift' : ' gifts') + ' · ' + wrapped + ' wrapped</span>' +
           '</button>' +
-          '<div class="totals-num">' + escapeHtml(formatMoney(spent)) + '</div>' +
-          '<div class="totals-num' + (isOver ? ' is-over' : '') + '">' + escapeHtml(formatMoney(planned)) + '</div>' +
+          '<div class="totals-num">' + escapeHtml(displayMoney(spent)) + '</div>' +
+          '<div class="totals-num' + (isOver && !state.privacyHidden ? ' is-over' : '') + '">' + escapeHtml(displayMoney(planned)) + '</div>' +
           '<div class="totals-num">' + escapeHtml(budgetCell) + '</div>' +
         '</div>'
       );
     }).join('');
 
     els.viewRoot.innerHTML =
+      renderPrivacyBannerHtml() +
       '<div class="page-header">' +
         '<div>' +
           '<h1 class="page-title">Person Totals</h1>' +
@@ -800,9 +859,9 @@
         rowsHtml +
         '<div class="totals-row is-grand">' +
           '<div>Total (' + state.people.length + ')</div>' +
-          '<div class="totals-num">' + escapeHtml(formatMoney(totals.spentTotal)) + '</div>' +
-          '<div class="totals-num">' + escapeHtml(formatMoney(totals.grandTotal)) + '</div>' +
-          '<div class="totals-num">' + (totals.hasAnyBudget ? escapeHtml(formatMoney(totals.totalBudget)) : '—') + '</div>' +
+          '<div class="totals-num">' + escapeHtml(displayMoney(totals.spentTotal)) + '</div>' +
+          '<div class="totals-num">' + escapeHtml(displayMoney(totals.grandTotal)) + '</div>' +
+          '<div class="totals-num">' + (totals.hasAnyBudget ? escapeHtml(displayMoney(totals.totalBudget)) : '—') + '</div>' +
         '</div>' +
       '</div>';
 
@@ -1028,6 +1087,10 @@
      Delegated Interactions on List View
      ------------------------------------------------------------------------ */
   els.viewRoot.addEventListener('click', function (e) {
+    if (e.target.closest('[data-privacy-show]')) {
+      setPrivacyHidden(false);
+      return;
+    }
     if (e.target.closest('a.gift-link')) return;
     var actionEl = e.target.closest('[data-action]');
     if (!actionEl) return;
@@ -1051,6 +1114,10 @@
     }
 
     if (action === 'edit-gift') {
+      if (state.privacyHidden) {
+        showToast('Tap Show to view or edit gifts');
+        return;
+      }
       openEditGiftModal(personId, giftId);
       return;
     }
@@ -1078,6 +1145,10 @@
     var el = e.target.closest('.gift-main[data-action="edit-gift"]');
     if (!el) return;
     e.preventDefault();
+    if (state.privacyHidden) {
+      showToast('Tap Show to view or edit gifts');
+      return;
+    }
     openEditGiftModal(el.getAttribute('data-person-id'), el.getAttribute('data-gift-id'));
   });
 
@@ -1314,6 +1385,13 @@
     if (fn) fn();
   });
 
+  // Privacy Hide/Show Toggle
+  if (els.privacyBtn) {
+    els.privacyBtn.addEventListener('click', function () {
+      setPrivacyHidden(!state.privacyHidden);
+    });
+  }
+
   // Aa Popover Events (pointerdown outside for iOS reliability)
   els.aaBtn.addEventListener('click', function (e) {
     e.stopPropagation();
@@ -1506,6 +1584,7 @@
      ------------------------------------------------------------------------ */
   function init() {
     applyDisplayPrefs();
+    syncPrivacyUI();
     renderFooterStamp();
     checkPostUpdateBanner();
 
